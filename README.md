@@ -3,7 +3,7 @@
 FreshRSS の週次・日次抽出が作るダイジェストを、閲覧・仕分け・深掘りするための専用 Web UI + API + CLI。
 
 - 正本 (SSOT): このアプリの SQLite。Outline への文書出力は移行期のみで、移行後はダイジェスト系 3 コレクションを削除する
-- 状態: 計画確定 (2026-12-13)。Phase 1 未実装
+- 状態: Phase 1 実装済み (ingest API + 登録 CLI + import-outline + Web UI)
 - vault の計画ノート (決定の記録): `feed-digest-ui.md` — 最新は vault PR #2198 (merge 後に main へ)
 - タスク管理: kaneo `kiwame` project
 
@@ -16,6 +16,47 @@ FreshRSS の週次・日次抽出が作るダイジェストを、閲覧・仕�
 - `docs/ingest-format.md` — ダイジェスト登録 JSON の形式案
 - `docs/migration.md` — Outline からの移行と掃除の手順
 
-## スタック (予定)
+## スタック
 
-Bun + TypeScript / Hono (API) / htmx (Web UI、後で SPA 置き換え可) / bun:sqlite (DB) / 登録 CLI (同一 repo) / oi1 Coolify
+Bun + TypeScript / Hono (API) / htmx (Web UI) / bun:sqlite (DB) / 登録 CLI (同一 repo) / oi1 Coolify
+
+## 開発
+
+```sh
+mise install        # bun 1.3.13
+bun install
+bun run check       # typecheck + lint + fmt + test
+bun run dev         # http://localhost:3000
+```
+
+## 環境変数
+
+| 変数                                       | 用途                                                       |
+| ------------------------------------------ | ---------------------------------------------------------- |
+| `PORT`                                     | listen port (default 3000)                                 |
+| `DATABASE_PATH`                            | SQLite path (default `data/kiwame.db`)                     |
+| `KIWAKE_API_TOKEN`                         | API/UI の共有トークン。未設定なら認証なし                  |
+| `KIWAKE_API_URL`                           | CLI が叩く API の URL (default `http://localhost:3000`)    |
+| `OUTLINE_API_URL`                          | import-outline が使う Outline API (default は自前 Outline) |
+| `OUTLINE_API_KEY` / `OUTLINE_HOME_API_KEY` | import-outline 用の Outline API キー                       |
+| `OUTLINE_WEB_URL`                          | 詳細画面の「Outline で開く」リンク用                       |
+
+## CLI
+
+```sh
+kiwame publish digest.json          # ingest format JSON を登録
+kiwame export triage --since 2026-12-01
+kiwame export digest --id <id>
+kiwame settings get / set <key> <json>
+kiwame import-outline --dry-run      # 移行計画の確認 (投稿しない)
+kiwame import-outline                # Outline → kiwame へ一括登録
+```
+
+`bun run build:cli` で `kiwame` 単一バイナリをビルドできる。
+
+## Docker
+
+```sh
+docker build -t kiwame .
+docker run -p 3000:3000 -v kiwame-data:/data kiwame
+```

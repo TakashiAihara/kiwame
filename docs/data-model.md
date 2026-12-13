@@ -6,93 +6,93 @@ SQLite (bun:sqlite)。実装時に確定するが、境界になる構造はこ�
 
 ### documents — ダイジェスト 1 件
 
-| カラム | 型 | 備考 |
-|---|---|---|
-| id | TEXT PK | ingest が振る id (再登録は upsert で冪等に) |
-| feed | TEXT | x-osusume / hatebu-tech / google-news / discover / github-trending / google-foryou |
-| title | TEXT | 文書タイトル |
-| period_label | TEXT | 期間の表示名 (例: 2026-12-08 〜 2026-12-14) |
-| period_start / period_end | TEXT | ISO date |
-| source | TEXT | `cli` / `outline-import` |
-| outline_doc_id | TEXT NULL | 移行元の Outline 文書 id (追跡用、移行後も残してよい) |
-| generated_at | TEXT | 生成日時 |
-| created_at | TEXT | 登録日時 |
+| カラム                    | 型        | 備考                                                                               |
+| ------------------------- | --------- | ---------------------------------------------------------------------------------- |
+| id                        | TEXT PK   | ingest が振る id (再登録は upsert で冪等に)                                        |
+| feed                      | TEXT      | x-osusume / hatebu-tech / google-news / discover / github-trending / google-foryou |
+| title                     | TEXT      | 文書タイトル                                                                       |
+| period_label              | TEXT      | 期間の表示名 (例: 2026-12-08 〜 2026-12-14)                                        |
+| period_start / period_end | TEXT      | ISO date                                                                           |
+| source                    | TEXT      | `cli` / `outline-import`                                                           |
+| outline_doc_id            | TEXT NULL | 移行元の Outline 文書 id (追跡用、移行後も残してよい)                              |
+| generated_at              | TEXT      | 生成日時                                                                           |
+| created_at                | TEXT      | 登録日時                                                                           |
 
 ### topics — 話題
 
-| カラム | 型 | 備考 |
-|---|---|---|
-| id | INTEGER PK | |
-| document_id | TEXT FK → documents | |
-| topic_key | TEXT | 文書内での安定キー (slug または連番)。再登録時の対応付けに使う |
-| heading | TEXT | 話題の見出し |
-| category | TEXT | 対応検討 / 導入検討 / 新しい知識 (「見かけたもの」は items 側) |
-| summary | TEXT | 概要 |
-| body_md | TEXT | 詳細 markdown |
-| position | INTEGER | 文書内の並び順 |
+| カラム      | 型                  | 備考                                                           |
+| ----------- | ------------------- | -------------------------------------------------------------- |
+| id          | INTEGER PK          |                                                                |
+| document_id | TEXT FK → documents |                                                                |
+| topic_key   | TEXT                | 文書内での安定キー (slug または連番)。再登録時の対応付けに使う |
+| heading     | TEXT                | 話題の見出し                                                   |
+| category    | TEXT                | 対応検討 / 導入検討 / 新しい知識 (「見かけたもの」は items 側) |
+| summary     | TEXT                | 概要                                                           |
+| body_md     | TEXT                | 詳細 markdown                                                  |
+| position    | INTEGER             | 文書内の並び順                                                 |
 
 ### items — 「見かけたもの」側の全件
 
-| カラム | 型 | 備考 |
-|---|---|---|
-| id | INTEGER PK | |
-| document_id | TEXT FK → documents | |
-| name | TEXT | 名前 |
-| url | TEXT | |
-| description | TEXT | |
-| kind | TEXT | tool / article / repo / other |
-| position | INTEGER | |
+| カラム      | 型                  | 備考                          |
+| ----------- | ------------------- | ----------------------------- |
+| id          | INTEGER PK          |                               |
+| document_id | TEXT FK → documents |                               |
+| name        | TEXT                | 名前                          |
+| url         | TEXT                |                               |
+| description | TEXT                |                               |
+| kind        | TEXT                | tool / article / repo / other |
+| position    | INTEGER             |                               |
 
 ### triage — 仕分け (話題ごと)
 
-| カラム | 型 | 備考 |
-|---|---|---|
-| topic_id | INTEGER PK/FK → topics | |
-| interest | INTEGER NULL | 関心度 1〜5。NULL = 未評価 |
-| task_flag | INTEGER | タスクにする (評価とは独立) |
-| comment | TEXT | ユーザーのコメント |
-| read_at | TEXT NULL | 既読日時 |
-| updated_at | TEXT | |
+| カラム     | 型                     | 備考                        |
+| ---------- | ---------------------- | --------------------------- |
+| topic_id   | INTEGER PK/FK → topics |                             |
+| interest   | INTEGER NULL           | 関心度 1〜5。NULL = 未評価  |
+| task_flag  | INTEGER                | タスクにする (評価とは独立) |
+| comment    | TEXT                   | ユーザーのコメント          |
+| read_at    | TEXT NULL              | 既読日時                    |
+| updated_at | TEXT                   |                             |
 
 ### topic_tags — タグ (話題ごと、複数可)
 
-| カラム | 型 | 備考 |
-|---|---|---|
-| topic_id | INTEGER FK → topics | |
-| tag | TEXT | PK は (topic_id, tag) の複合 |
+| カラム   | 型                  | 備考                         |
+| -------- | ------------------- | ---------------------------- |
+| topic_id | INTEGER FK → topics |                              |
+| tag      | TEXT                | PK は (topic_id, tag) の複合 |
 
 ### suggestions — 候補と結果 (Phase 2〜)
 
-| カラム | 型 | 備考 |
-|---|---|---|
-| id | INTEGER PK | |
-| topic_id | INTEGER FK → topics | |
-| kind | TEXT | `task` / `question` |
-| title | TEXT | タスク候補の題、または Question 文 |
-| answer | TEXT NULL | Question の Answer (未調査は NULL) |
-| status | TEXT | `candidate` / `dispatched` / `done` / `dismissed` |
-| payload | TEXT | JSON。根拠・出典・補足 |
-| created_at / updated_at | TEXT | |
+| カラム                  | 型                  | 備考                                              |
+| ----------------------- | ------------------- | ------------------------------------------------- |
+| id                      | INTEGER PK          |                                                   |
+| topic_id                | INTEGER FK → topics |                                                   |
+| kind                    | TEXT                | `task` / `question`                               |
+| title                   | TEXT                | タスク候補の題、または Question 文                |
+| answer                  | TEXT NULL           | Question の Answer (未調査は NULL)                |
+| status                  | TEXT                | `candidate` / `dispatched` / `done` / `dismissed` |
+| payload                 | TEXT                | JSON。根拠・出典・補足                            |
+| created_at / updated_at | TEXT                |                                                   |
 
 ### settings — ユーザー設定
 
-| カラム | 型 | 備考 |
-|---|---|---|
-| key | TEXT PK | |
-| value | TEXT | JSON |
+| カラム | 型      | 備考 |
+| ------ | ------- | ---- |
+| key    | TEXT PK |      |
+| value  | TEXT    | JSON |
 
 嗜好・除外条件・抽出基準のヒントなど。API から読み書きし、CLI・統括セッション・還流処理が参照する。
 
 ### ingest_runs — 登録実行の記録 (実行管理の布石)
 
-| カラム | 型 | 備考 |
-|---|---|---|
-| id | INTEGER PK | |
-| source | TEXT | `cli` / `outline-import` |
-| document_id | TEXT | |
-| status | TEXT | ok / error |
-| detail | TEXT | JSON。件数・警告など |
-| created_at | TEXT | |
+| カラム      | 型         | 備考                     |
+| ----------- | ---------- | ------------------------ |
+| id          | INTEGER PK |                          |
+| source      | TEXT       | `cli` / `outline-import` |
+| document_id | TEXT       |                          |
+| status      | TEXT       | ok / error               |
+| detail      | TEXT       | JSON。件数・警告など     |
+| created_at  | TEXT       |                          |
 
 ## 設計メモ
 

@@ -1,0 +1,197 @@
+#!/usr/bin/env bun
+import { Command } from "commander";
+import { readFileSync } from "node:fs";
+import { apiFetch, resolveApiOptions, ApiError, type ApiClientOptions } from "./api-client.ts";
+import { OutlineApi } from "./outline.ts";
+import { buildImportPlan } from "./import-outline.ts";
+import { loadConfig } from "./config.ts";
+
+const program = new Command();
+program
+  .name("kiwame")
+  .description("Feed digest CLI — publish, export, settings, Outline import")
+  .option("--api-url <url>", "kiwame API base URL (env KIWAKE_API_URL)")
+  .option("--token <token>", "API token (env KIWAKE_API_TOKEN)")
+  .showHelpAfterError();
+
+function opts(c: Command): ApiClientOptions {
+  const o = c.optsWithGlobals() as { apiUrl?: string; token?: string };
+  return resolveApiOptions({ apiUrl: o.apiUrl, token: o.token });
+}
+
+function printJson(value: unknown): void {
+  process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+}
+
+program
+  .command("publish")
+  .description("Register an ingest-format JSON file via POST /digests")
+  .argument("<file>", "path to ingest JSON")
+  .action(async (file: string, _o: unknown, cmd: Command) => {
+    let body: unknown;
+    try {
+      body = JSON.parse(readFileSync(file, "utf8"));
+    } catch (err) {
+      console.error(`cannot read ${file}: ${err instanceof Error ? err.message : err}`);
+      process.exit(1);
+    }
+    try {
+      const result = await apiFetch(opts(cmd), "/digests", { method: "POST", body });
+      printJson(result);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        console.error(err.message);
+        process.exit(1);
+      }
+      throw err;
+    }
+  });
+
+const exportCmd = program.command("export").description("Export data from the API");
+
+exportCmd
+  .command("triage")
+  .description("Export triage rows (interest / task / comment / read)")
+  .option("--since <iso>", "only rows updated at or after this timestamp")
+  .option("--feed <feed>", "limit to one feed")
+  .action(async (o: { since?: string; feed?: string }, cmd: Command) => {
+    const params = new URLSearchParams();
+    if (o.since) params.set("since", o.since);
+    if (o.feed) params.set("feed", o.feed);
+    const qs = params.size ? `?${params}` : "";
+    const result = await apiFetch<{ rows: unknown[] }>(opts(cmd), `/export/triage${qs}`);
+    printJson(result.rows);
+  });
+
+exportCmd
+  .command("digest")
+  .description("Export one digest's full content")
+  .requiredOption("--id <id>", "document id")
+  .action(async (o: { id: string }, cmd: Command) => {
+    const result = await apiFetch<{ document: unknown }>(
+      opts(cmd),
+      `/digests/${encodeURIComponent(o.id)}`,
+    );
+    printJson(result.document);
+  });
+
+exportCmd
+  .command("digests")
+  .description("Export digest contents, optionally since a date")
+  .option("--since <date>", "only digests whose period ends at or after this date")
+  .action(async (o: { since?: string }, cmd: Command) => {
+    const qs = o.since ? `?since=${encodeURIComponent(o.since)}` : "";
+    const result = await apiFetch<{ documents: unknown[] }>(opts(cmd), `/export/digests${qs}`);
+    printJson(result.documents);
+  });
+
+const settingsCmd = program.command("settings").description("Read and write user settings");
+
+settingsCmd
+  .command("get")
+  .description("Print a setting value (or all settings)")
+  .argument("[key]", "setting key")
+  .action(async (key: string | undefined, _o: unknown, cmd: Command) => {
+    const result = await apiFetch<{ settings: Record<string, unknown> }>(opts(cmd), "/settings");
+    if (key === undefined) {
+      printJson(result.settings);
+    } else if (key in result.settings) {
+      printJson(result.settings[key]);
+    } else {
+      console.error(`setting not found: ${key}`);
+      process.exit(1);
+    }
+  });
+
+settingsCmd
+  .command("set")
+  .description("Set a setting to a JSON value")
+  .argument("<key>", "setting key")
+  .argument("<json>", "JSON value")
+  .action(async (key: string, json: string, _o: unknown, cmd: Command) => {
+    let value: unknown;
+    try {
+      value = JSON.parse(json);
+    } catch {
+      console.error(`not valid JSON: ${json}`);
+      process.exit(1);
+    }
+    const result = await apiFetch(opts(cmd), "/settings", { method: "PUT", body: { key, value } });
+    printJson(result);
+  });
+
+program
+  .command("import-outline")
+  .description("One-shot migration: parse Outline digest docs and register them via the API")
+  .option("--dry-run", "build the import plan without posting")
+  .option("--collection <id>", "limit to one Outline collection id (repeatable)", collect, [])
+  .option("--limit <n>", "process at most N parent documents", Number)
+  .action(async (o: { dryRun?: boolean; collection: string[]; limit?: number }, cmd: Command) => {
+    const config = loadConfig();
+    if (!config.outlineApiKey) {
+      console.error("OUTLINE_API_KEY or OUTLINE_HOME_API_KEY is required for import-outline");
+      process.exit(1);
+    }
+    const api = new OutlineApi(config.outlineApiUrl, config.outlineApiKey);
+    const planOpts: { collections?: readonly string[]; limit?: number } = {};
+    if (o.collection.length) planOpts.collections = o.collection;
+    if (o.limit !== undefined) planOpts.limit = o.limit;
+    const plan = await buildImportPlan(api, planOpts);
+    const summary = plan.candidates.map((c) => ({
+      outline_doc_id: c.outlineDocId,
+      title: c.title,
+      collection: c.collection,
+      feed: c.digest.feed,
+      period: c.digest.period ?? null,
+      topics: c.digest.topics.length,
+      items: c.digest.items.length,
+      triaged: c.digest.topics.filter((t) => t.triage).length,
+    }));
+    if (o.dryRun) {
+      printJson({ mode: "dry-run", candidates: summary, skipped: plan.skipped });
+      return;
+    }
+    const client = opts(cmd);
+    const results: {
+      outline_doc_id: string;
+      title: string;
+      ok: boolean;
+      detail?: unknown;
+      error?: string;
+    }[] = [];
+    for (const candidate of plan.candidates) {
+      try {
+        const res = await apiFetch<{ document_id: string }>(client, "/digests", {
+          method: "POST",
+          body: candidate.digest,
+        });
+        results.push({
+          outline_doc_id: candidate.outlineDocId,
+          title: candidate.title,
+          ok: true,
+          detail: res,
+        });
+      } catch (err) {
+        results.push({
+          outline_doc_id: candidate.outlineDocId,
+          title: candidate.title,
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    const failed = results.filter((r) => !r.ok);
+    printJson({
+      imported: results.length - failed.length,
+      failed: failed.length,
+      skipped: plan.skipped,
+      failures: failed,
+    });
+    if (failed.length > 0) process.exit(1);
+  });
+
+function collect(value: string, previous: string[]): string[] {
+  return [...previous, value];
+}
+
+await program.parseAsync();

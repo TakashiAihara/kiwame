@@ -1,8 +1,11 @@
 node_modules/
 dist/
+kiwame
 data/
 *.db
 *.db-journal
 .env
 .env.*
 !.env.example
+*.log
+.DS_Store

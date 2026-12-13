@@ -21,9 +21,7 @@
       "category": "導入検討",
       "summary": "概要の 1〜2 文",
       "body_md": "詳細の markdown (見出し・箇条書き・出典リンクを含む)",
-      "sources": [
-        {"title": "投稿タイトル", "url": "https://...", "kind": "post"}
-      ]
+      "sources": [{ "title": "投稿タイトル", "url": "https://...", "kind": "post" }]
     }
   ],
   "items": [
