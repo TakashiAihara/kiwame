@@ -33,7 +33,7 @@ const STANDARD_PARENT = `前書き
 
 ## ⚙️ 管理データ
 
-管理用
+* 次回の起点: 2026-12-14T05:00:00Z
 `;
 
 const STANDARD_CHILD = `### 🛠️ ツール・サービス
@@ -114,6 +114,7 @@ describe("parseOutlineDocument — standard", () => {
     expect(d.generated_at).toBe("2026-12-14T01:00:00Z");
     expect(d.period?.start).toBe("2026-12-08");
     expect(d.period?.end).toBe("2026-12-14");
+    expect(d.next_since).toBe("2026-12-14T05:00:00Z");
     expect(d.topics).toHaveLength(1);
     const t = d.topics[0]!;
     expect(t.heading).toBe("ツール X の導入検討");
@@ -158,6 +159,10 @@ describe("parseOutlineDocument — foryou-raw", () => {
 
 - [x] #3 #7 [Checked Title](https://a.example.com) (Source A) — a note
 - [ ] #4 [Unchecked Title](https://b.example.com)
+
+## 管理データ
+
+* 次回の起点 (crawl-until): 2026-12-14T00:50:00Z
 `;
 
   test("parses numbered items and marks checked ones", () => {
@@ -176,6 +181,7 @@ describe("parseOutlineDocument — foryou-raw", () => {
     expect(checked?.triage).toEqual({ interest: 4 });
     expect(checked?.summary).toBe("a note");
     expect(unchecked?.triage).toBeUndefined();
+    expect(outcome.digest.next_since).toBe("2026-12-14T00:50:00Z");
   });
 });
 

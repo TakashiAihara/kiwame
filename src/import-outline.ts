@@ -13,6 +13,9 @@ export type ImportCandidate = {
   title: string;
   collection: string;
   digest: DigestInput;
+  // 管理データ "次回の起点" crawl cursor carried over from the Outline doc;
+  // the newest value per feed becomes that feed's cursor setting.
+  next_since?: string | undefined;
 };
 
 export type ImportSkip = {
@@ -129,6 +132,7 @@ export async function buildImportPlan(
       title: info.title,
       collection,
       digest: payload,
+      next_since: digest.next_since,
     });
   });
 

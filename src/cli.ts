@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 import { apiFetch, resolveApiOptions, ApiError, type ApiClientOptions } from "./api-client.ts";
 import { OutlineApi } from "./outline.ts";
 import { buildImportPlan } from "./import-outline.ts";
+import { parseOutlineDocument, type OutlineDocRef } from "./parse-outline.ts";
 import { loadConfig } from "./config.ts";
+import type { DigestInput } from "./schema.ts";
 
 const program = new Command();
 program
@@ -46,6 +48,98 @@ program
       throw err;
     }
   });
+
+program
+  .command("publish-md <file>")
+  .description("Register a digest from pipeline markdown (doc.md, optional seen list)")
+  .requiredOption("--feed <feed>", "feed identifier")
+  .requiredOption("--title <title>", "digest title")
+  .option("--seen <file>", "markdown file with the 見かけたもの items table")
+  .option("--period-start <date>", "override period start (YYYY-MM-DD)")
+  .option("--period-end <date>", "override period end (YYYY-MM-DD)")
+  .action(
+    async (
+      file: string,
+      o: {
+        feed: string;
+        title: string;
+        seen?: string;
+        periodStart?: string;
+        periodEnd?: string;
+      },
+      cmd: Command,
+    ) => {
+      const read = (path: string): string => {
+        try {
+          return readFileSync(path, "utf8");
+        } catch (err) {
+          console.error(`cannot read ${path}: ${err instanceof Error ? err.message : err}`);
+          process.exit(1);
+        }
+      };
+      const text = read(file);
+      const seenText = o.seen === undefined ? undefined : read(o.seen);
+      const parent: OutlineDocRef = {
+        id: "publish-md",
+        title: o.title,
+        text,
+        updatedAt: new Date().toISOString(),
+      };
+      const children: OutlineDocRef[] =
+        seenText === undefined ? [] : [{ id: "seen", title: "見かけたもの", text: seenText }];
+      const outcome = parseOutlineDocument(parent, children);
+      if (outcome.kind === "skip") {
+        console.error(`publish-md: ${outcome.reason}`);
+        process.exit(1);
+      }
+      const d = outcome.digest;
+      const payload: DigestInput = {
+        feed: o.feed,
+        title: o.title,
+        topics: d.topics,
+        items: d.items,
+      };
+      if (o.periodStart !== undefined && o.periodEnd !== undefined) {
+        payload.period = {
+          label: `${o.periodStart} 〜 ${o.periodEnd}`,
+          start: o.periodStart,
+          end: o.periodEnd,
+        };
+      } else if (d.period !== undefined) {
+        payload.period = d.period;
+      }
+      if (d.generated_at !== undefined) payload.generated_at = d.generated_at;
+      try {
+        const client = opts(cmd);
+        const result = await apiFetch<{ document_id: string }>(client, "/digests", {
+          method: "POST",
+          body: payload,
+        });
+        // The 管理データ "次回の起点" is the feed's crawl cursor; publishing a
+        // digest advances it, mirroring how the Outline doc used to carry it.
+        let cursor: string | null = null;
+        if (d.next_since !== undefined) {
+          await apiFetch(client, "/settings", {
+            method: "PUT",
+            body: { key: `cursor.${o.feed}`, value: d.next_since },
+          });
+          cursor = d.next_since;
+        }
+        printJson({
+          document_id: result.document_id,
+          topics: d.topics.length,
+          items: d.items.length,
+          cursor,
+        });
+      } catch (err) {
+        if (err instanceof ApiError) {
+          console.error(err.message);
+          process.exit(1);
+        }
+        throw err;
+      }
+    },
+  );
 
 const exportCmd = program.command("export").description("Export data from the API");
 
@@ -181,11 +275,33 @@ program
       }
     }
     const failed = results.filter((r) => !r.ok);
+    const okIds = new Set(results.filter((r) => r.ok).map((r) => r.outline_doc_id));
+    // Carry over each feed's crawl cursor: the newest 次回の起点 among the
+    // docs that actually imported becomes settings cursor.<feed>, so the
+    // publish skills can resume where Outline left off.
+    const cursors = new Map<string, string>();
+    for (const c of plan.candidates) {
+      if (c.next_since === undefined || !okIds.has(c.outlineDocId)) continue;
+      const feed = c.digest.feed;
+      const current = cursors.get(feed);
+      if (current === undefined || c.next_since > current) {
+        cursors.set(feed, c.next_since);
+      }
+    }
+    const cursorResults: Record<string, string> = {};
+    for (const [feed, value] of cursors) {
+      await apiFetch(client, "/settings", {
+        method: "PUT",
+        body: { key: `cursor.${feed}`, value },
+      });
+      cursorResults[feed] = value;
+    }
     printJson({
       imported: results.length - failed.length,
       failed: failed.length,
       skipped: plan.skipped,
       failures: failed,
+      cursors: cursorResults,
     });
     if (failed.length > 0) process.exit(1);
   });

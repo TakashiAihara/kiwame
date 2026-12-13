@@ -45,6 +45,7 @@ bun run dev         # http://localhost:3000
 
 ```sh
 kiwame publish digest.json          # ingest format JSON を登録
+kiwame publish-md doc.md --feed <feed> --title "<題>" [--seen seen.md]  # パイプライン markdown から登録 (cursor.<feed> も更新)
 kiwame export triage --since 2026-12-01
 kiwame export digest --id <id>
 kiwame settings get / set <key> <json>

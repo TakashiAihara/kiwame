@@ -45,14 +45,15 @@
 
 `kiwame` コマンド。`bun build --compile` で単一バイナリ配布。環境変数 `KIWAKE_API_URL` / `KIWAKE_API_TOKEN` を読む。
 
-| コマンド                                                   | 用途                                                                       |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `kiwame publish <file.json>`                               | ingest format の JSON を `POST /digests` に登録。publish pipeline の出力先 |
-| `kiwame export triage --since <date>`                      | 仕分けデータの export (skill 回収が使う)                                   |
-| `kiwame export digest --id <id>`                           | ダイジェスト内容の export                                                  |
-| `kiwame export digests --since <date>`                     | ダイジェスト内容の一括 export                                              |
-| `kiwame settings get` / `kiwame settings set <key> <json>` | ユーザー設定の読み書き                                                     |
-| `kiwame import-outline`                                    | 一度きりの移行ツール (docs/migration.md)。通常運用では使わない             |
+| コマンド                                                   | 用途                                                                                     |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `kiwame publish <file.json>`                               | ingest format の JSON を `POST /digests` に登録。publish pipeline の出力先               |
+| `kiwame publish-md <doc.md>`                               | パイプラインの markdown を ingest に変換して登録。`次回の起点` を `cursor.<feed>` に書く |
+| `kiwame export triage --since <date>`                      | 仕分けデータの export (skill 回収が使う)                                                 |
+| `kiwame export digest --id <id>`                           | ダイジェスト内容の export                                                                |
+| `kiwame export digests --since <date>`                     | ダイジェスト内容の一括 export                                                            |
+| `kiwame settings get` / `kiwame settings set <key> <json>` | ユーザー設定の読み書き                                                                   |
+| `kiwame import-outline`                                    | 一度きりの移行ツール (docs/migration.md)。通常運用では使わない                           |
 
 ## publish pipeline 側の改修 (Phase 1 に含む)
 

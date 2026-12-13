@@ -21,6 +21,9 @@ export type OutlineDocRef = {
 
 export type ParsedDigest = Omit<DigestInput, "id" | "source" | "outline_doc_id"> & {
   outline_doc_id: string;
+  // The 管理データ "次回の起点" crawl cursor, when the doc carries one. The
+  // publish pipeline stores it as the feed's cursor setting.
+  next_since?: string | undefined;
 };
 
 export type ParseOutcome =
@@ -170,6 +173,11 @@ function extractPeriod(title: string): Period | undefined {
     return { label: `${y}-${String(mo).padStart(2, "0")}`, start, end };
   }
   return undefined;
+}
+
+function extractNextSince(text: string): string | undefined {
+  const meta = text.split(/^##\s*[^\n]*管理データ[^\n]*$/m).pop() ?? text;
+  return meta.match(/次回の起点[^\n:：]*[:：]\s*(\S+)/)?.[1];
 }
 
 function extractMarkdownLinks(text: string): { title: string; url: string }[] {
@@ -613,6 +621,7 @@ export function parseOutlineDocument(
       title: parent.title,
       period: extractPeriod(parent.title),
       generated_at: parent.updatedAt,
+      next_since: extractNextSince(parent.text),
       topics,
       items,
     };
@@ -629,6 +638,7 @@ export function parseOutlineDocument(
         title: parent.title,
         period: extractPeriod(parent.title),
         generated_at: parent.updatedAt,
+        next_since: extractNextSince(parent.text),
         topics,
         items: [],
       },
@@ -645,6 +655,7 @@ export function parseOutlineDocument(
         title: parent.title,
         period: extractPeriod(parent.title),
         generated_at: parent.updatedAt,
+        next_since: extractNextSince(parent.text),
         topics,
         items: [],
       },
@@ -661,6 +672,7 @@ export function parseOutlineDocument(
         title: parent.title,
         period: extractPeriod(parent.title),
         generated_at: parent.updatedAt,
+        next_since: extractNextSince(parent.text),
         topics,
         items: [],
       },
@@ -698,6 +710,7 @@ export function parseOutlineDocument(
         title: parent.title,
         period: extractPeriod(parent.title),
         generated_at: parent.updatedAt,
+        next_since: extractNextSince(parent.text),
         topics,
         items,
       },
