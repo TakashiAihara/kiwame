@@ -1,0 +1,14 @@
+node_modules
+.git
+data
+*.db
+*.db-journal
+kiwame
+dist
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+docs
+test

@@ -9,48 +9,51 @@
 
 ### ingest (登録側。CLI / import-outline が使う)
 
-| メソッド | パス | 用途 |
-|---|---|---|
-| POST | /digests | 構造化ダイジェストを登録 (冪等。`docs/ingest-format.md` 参照) |
-| GET | /ingest-runs | 登録実行の履歴 (実行管理の布石) |
+| メソッド | パス         | 用途                                                          |
+| -------- | ------------ | ------------------------------------------------------------- |
+| POST     | /digests     | 構造化ダイジェストを登録 (冪等。`docs/ingest-format.md` 参照) |
+| GET      | /ingest-runs | 登録実行の履歴 (実行管理の布石)                               |
 
 ### 閲覧側 (Web UI が使う)
 
-| メソッド | パス | 用途 |
-|---|---|---|
-| GET | /digests | ダイジェスト一覧。feed / 期間 / 未仕分け数でフィルタ |
-| GET | /digests/:id | ダイジェスト詳細 (topics + items + 各 triage 状態) |
-| GET | /search?q= | 全文検索 (topics.body_md / heading / items を対象) |
-| PATCH | /topics/:id/triage | 仕分けの更新 `{interest, task_flag, comment, read}` |
-| PUT | /topics/:id/tags | タグの更新 |
+| メソッド | パス               | 用途                                                 |
+| -------- | ------------------ | ---------------------------------------------------- |
+| GET      | /digests           | ダイジェスト一覧。feed / 期間 / 未仕分け数でフィルタ |
+| GET      | /digests/:id       | ダイジェスト詳細 (topics + items + 各 triage 状態)   |
+| GET      | /search?q=         | 全文検索 (topics.body_md / heading / items を対象)   |
+| GET      | /feeds             | 登録済み feed の一覧                                 |
+| PATCH    | /topics/:id/triage | 仕分けの更新 `{interest, task_flag, comment, read}`  |
+| PUT      | /topics/:id/tags   | タグの更新                                           |
 
 ### export / settings (skill 回収・統括セッション・CLI が使う)
 
-| メソッド | パス | 用途 |
-|---|---|---|
-| GET | /export/triage?since=<date> | 仕分けデータの読み出し。関心度 (1〜5)・タスク化フラグ・コメントをそのまま返す (4 verdict に翻訳しない) |
-| GET | /export/digests?since=<date> | ダイジェスト内容の読み出し (統括セッション・深掘り用) |
-| GET | /settings | ユーザー設定の読み出し |
-| PUT | /settings | ユーザー設定の更新 |
+| メソッド | パス                         | 用途                                                                                                   |
+| -------- | ---------------------------- | ------------------------------------------------------------------------------------------------------ |
+| GET      | /export/triage?since=<date>  | 仕分けデータの読み出し。関心度 (1〜5)・タスク化フラグ・コメントをそのまま返す (4 verdict に翻訳しない) |
+| GET      | /export/digests?since=<date> | ダイジェスト内容の読み出し (統括セッション・深掘り用)                                                  |
+| GET      | /settings                    | ユーザー設定の読み出し                                                                                 |
+| PUT      | /settings                    | ユーザー設定の更新                                                                                     |
 
 ### suggestions (Phase 2〜)
 
-| メソッド | パス | 用途 |
-|---|---|---|
-| GET | /topics/:id/suggestions | タスク候補・Question 候補の一覧 |
-| POST | /suggestions/:id/result | セッション側が結果 (Answer・タスク化結果) を登録し戻す |
+| メソッド | パス                    | 用途                                                   |
+| -------- | ----------------------- | ------------------------------------------------------ |
+| GET      | /topics/:id/suggestions | タスク候補・Question 候補の一覧                        |
+| POST     | /suggestions/:id/result | セッション側が結果 (Answer・タスク化結果) を登録し戻す |
 
 ## 登録 CLI (案)
 
 `kiwame` コマンド。`bun build --compile` で単一バイナリ配布。環境変数 `KIWAKE_API_URL` / `KIWAKE_API_TOKEN` を読む。
 
-| コマンド | 用途 |
-|---|---|
-| `kiwame publish <file.json>` | ingest format の JSON を `POST /digests` に登録。publish pipeline の出力先 |
-| `kiwame export triage --since <date>` | 仕分けデータの export (skill 回収が使う) |
-| `kiwame export digest --id <id>` | ダイジェスト内容の export |
-| `kiwame settings get` / `kiwame settings set <key> <json>` | ユーザー設定の読み書き |
-| `kiwame import-outline` | 一度きりの移行ツール (docs/migration.md)。通常運用では使わない |
+| コマンド                                                   | 用途                                                                                     |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `kiwame publish <file.json>`                               | ingest format の JSON を `POST /digests` に登録。publish pipeline の出力先               |
+| `kiwame publish-md <doc.md>`                               | パイプラインの markdown を ingest に変換して登録。`次回の起点` を `cursor.<feed>` に書く |
+| `kiwame export triage --since <date>`                      | 仕分けデータの export (skill 回収が使う)                                                 |
+| `kiwame export digest --id <id>`                           | ダイジェスト内容の export                                                                |
+| `kiwame export digests --since <date>`                     | ダイジェスト内容の一括 export                                                            |
+| `kiwame settings get` / `kiwame settings set <key> <json>` | ユーザー設定の読み書き                                                                   |
+| `kiwame import-outline`                                    | 一度きりの移行ツール (docs/migration.md)。通常運用では使わない                           |
 
 ## publish pipeline 側の改修 (Phase 1 に含む)
 
