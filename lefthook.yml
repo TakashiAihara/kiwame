@@ -1,0 +1,24 @@
+# Git hooks: run the same checks CI runs, failing locally first.
+# Passing here does not skip CI — hooks can be bypassed with --no-verify.
+
+pre-commit:
+  parallel: true
+  jobs:
+    - name: format
+      # Fix and re-stage. There is no reason to fail and make a person do it by hand
+      glob: "*.{ts,json}"
+      run: bunx oxfmt {staged_files}
+      stage_fixed: true
+
+    - name: lint
+      glob: "*.{ts,tsx}"
+      run: bunx oxlint {staged_files}
+
+    - name: secrets
+      # Staged changes only; CI runs the same scan over full history.
+      run: gitleaks protect --staged --redact --verbose
+
+pre-push:
+  jobs:
+    - name: check
+      run: bun run check
