@@ -35,8 +35,8 @@ bun run dev         # http://localhost:3000
 | ------------------------------------------ | ---------------------------------------------------------- |
 | `PORT`                                     | listen port (default 3000)                                 |
 | `DATABASE_PATH`                            | SQLite path (default `data/kiwame.db`)                     |
-| `KIWAKE_API_TOKEN`                         | API/UI の共有トークン。未設定なら認証なし                  |
-| `KIWAKE_API_URL`                           | CLI が叩く API の URL (default `http://localhost:3000`)    |
+| `KIWAME_API_TOKEN`                         | API/UI の共有トークン。未設定なら認証なし                  |
+| `KIWAME_API_URL`                           | CLI が叩く API の URL (default `http://localhost:3000`)    |
 | `OUTLINE_API_URL`                          | import-outline が使う Outline API (default は自前 Outline) |
 | `OUTLINE_API_KEY` / `OUTLINE_HOME_API_KEY` | import-outline 用の Outline API キー                       |
 | `OUTLINE_WEB_URL`                          | 詳細画面の「Outline で開く」リンク用                       |

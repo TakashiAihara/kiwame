@@ -5,7 +5,7 @@
 ## REST API (案)
 
 ベース: `https://kiwame.takashiaihara.site/api/v1` (home-only NSG の内側)
-認証: `Authorization: Bearer <KIWAKE_API_TOKEN>` (UI はセッション or 同一トークン)
+認証: `Authorization: Bearer <KIWAME_API_TOKEN>` (UI はセッション or 同一トークン)
 
 ### ingest (登録側。CLI / import-outline が使う)
 
@@ -43,7 +43,7 @@
 
 ## 登録 CLI (案)
 
-`kiwame` コマンド。`bun build --compile` で単一バイナリ配布。環境変数 `KIWAKE_API_URL` / `KIWAKE_API_TOKEN` を読む。
+`kiwame` コマンド。`bun build --compile` で単一バイナリ配布。環境変数 `KIWAME_API_URL` / `KIWAME_API_TOKEN` を読む。
 
 | コマンド                                                   | 用途                                                                                     |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |

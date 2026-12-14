@@ -12,8 +12,8 @@ const program = new Command();
 program
   .name("kiwame")
   .description("Feed digest CLI — publish, export, settings, Outline import")
-  .option("--api-url <url>", "kiwame API base URL (env KIWAKE_API_URL)")
-  .option("--token <token>", "API token (env KIWAKE_API_TOKEN)")
+  .option("--api-url <url>", "kiwame API base URL (env KIWAME_API_URL)")
+  .option("--token <token>", "API token (env KIWAME_API_TOKEN)")
   .showHelpAfterError();
 
 function opts(c: Command): ApiClientOptions {
