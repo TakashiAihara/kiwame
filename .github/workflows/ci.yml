@@ -42,6 +42,7 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: github.event_name != 'pull_request'
@@ -65,9 +66,10 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
 
-      # NOTE: the GHCR package must be public for Coolify to pull it without
-      # registry credentials. Visibility is a one-time manual setting in the
-      # package's GitHub settings — GITHUB_TOKEN and OAuth tokens cannot call
-      # PATCH /user/packages/*/visibility (404), so it cannot be asserted here.
+      # NOTE: the GHCR package stays "private" but the repo is public, so
+      # readers of the repo inherit package pull access — Coolify pulls via
+      # docker login on the host. Anonymous pull still 401s; flipping package
+      # visibility needs a classic PAT (GITHUB_TOKEN/OAuth get 404 on
+      # PATCH /user/packages/*/visibility), so it is not asserted here.
