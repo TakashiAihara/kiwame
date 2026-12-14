@@ -66,3 +66,11 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           platforms: linux/amd64
+
+      # GHCR package visibility is independent of repo visibility and defaults
+      # to private; Coolify pulls without registry credentials, so assert public.
+      - name: Make GHCR package public
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh api --method PATCH "/user/packages/container/kiwame/visibility" -f visibility=public
