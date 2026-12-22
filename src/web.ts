@@ -1,5 +1,5 @@
 import { escapeHtml, safeHref } from "./html.ts";
-import { mdExcerpt, renderMarkdown } from "./markdown.ts";
+import { renderMarkdown, splitSections, type MdSection } from "./markdown.ts";
 import type { DocumentDetail, DocumentListItem, ItemRow, SearchHit, TopicDetail } from "./store.ts";
 
 type TopicView = DocumentDetail["topics"][number];
@@ -21,7 +21,11 @@ export function feedLabel(feed: string): string {
 
 const HEADER_SEARCH = `<input type="search" name="q" placeholder="話題・項目を検索" aria-label="検索">`;
 
-function layout(title: string, body: string, searchInput = HEADER_SEARCH): string {
+function layout(
+  title: string,
+  body: string,
+  { searchInput = HEADER_SEARCH, bodyClass = "" } = {},
+): string {
   return `<!doctype html>
 <html lang="ja">
 <head>
@@ -32,7 +36,7 @@ function layout(title: string, body: string, searchInput = HEADER_SEARCH): strin
 <script src="/static/app.js" defer></script>
 <link rel="stylesheet" href="/static/app.css">
 </head>
-<body>
+<body class="${bodyClass}">
 <header class="site-header">
   <a class="brand" href="/">kiwame</a>
   <form class="header-search" action="/search" method="get" role="search">
@@ -156,19 +160,23 @@ ${renderListInner(view)}
 
 // ---- digest detail ----
 
-function renderSourceList(sources: TopicView["sources"]): string {
+function hostOf(url: string): string {
+  return URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, "") : "";
+}
+
+function renderSources(sources: TopicView["sources"]): string {
   if (sources.length === 0) return "";
-  const items = sources
+  const cards = sources
     .map((s) => {
       const url = safeHref(s.url);
       const label = escapeHtml(s.title || s.url || "");
-      const link = url
-        ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`
-        : label;
-      return `<li>${link}${s.kind ? ` <span class="kind">${escapeHtml(s.kind)}</span>` : ""}</li>`;
+      const host = url ? `<span class="source-host">${escapeHtml(hostOf(url))}</span>` : "";
+      return url
+        ? `<a class="source" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><span>${label}</span>${host}</a>`
+        : `<div class="source"><span>${label}</span></div>`;
     })
     .join("\n");
-  return `<ul class="sources">${items}</ul>`;
+  return `<section class="part"><h3>元の記事 ${sources.length}</h3><div class="sources">${cards}</div></section>`;
 }
 
 function triageState(t: TopicView | TopicDetail): {
@@ -195,7 +203,21 @@ export function isUntriaged(t: TopicView | TopicDetail): boolean {
 // The triage controls for one topic. Returned both inside the detail page and
 // as the swap fragment for htmx mutations (hx-swap="outerHTML" on #triage-N).
 // Every button has an id because htmx restores focus after a swap by id.
-export function renderTriage(t: TopicView | TopicDetail): string {
+// The list row's copy of the triage state; mutations refresh it out of band.
+function renderMark(t: TopicView | TopicDetail, oob: boolean): string {
+  const s = triageState(t);
+  const text = [
+    s.interest === null ? "" : `★${s.interest}`,
+    s.task ? "タスク" : "",
+    s.comment ? "💬" : "",
+    s.interest === null && !s.task && s.read ? "既読" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return `<span id="mark-${t.id}" class="mark" data-untriaged="${isUntriaged(t)}"${oob ? ' hx-swap-oob="true"' : ""}>${text}</span>`;
+}
+
+export function renderTriage(t: TopicView | TopicDetail, oob = true): string {
   const s = triageState(t);
   const id = t.id;
   const button = (
@@ -214,16 +236,12 @@ export function renderTriage(t: TopicView | TopicDetail): string {
       return `<button type="button" id="star${i}-${id}" class="star${filled ? " on" : ""}" aria-pressed="${current}" aria-label="関心度 ${i}" title="${current ? "もう一度押すと未評価に戻す" : `関心度 ${i}`}" hx-patch="/api/v1/topics/${id}/triage" hx-vals='{"interest":${current ? '""' : i}}' hx-target="#triage-${id}" hx-swap="outerHTML">${filled ? "★" : "☆"}</button>`;
     })
     .join("");
-  const notes = [
-    s.comment ? `<span class="note">💬 ${escapeHtml(s.comment)}</span>` : "",
-    ...s.tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`),
-  ].join("");
-  return `<div id="triage-${id}" class="triage" data-untriaged="${isUntriaged(t)}">
+
+  return `<div id="triage-${id}" class="triage">
   <span class="stars" role="group" aria-label="関心度">${stars}</span>
   ${button("task", "triage-btn", s.task, { task_flag: !s.task }, "タスク", s.task ? "タスクから外す" : "タスクにする")}
   ${button("read", "triage-btn", s.read, { read: !s.read }, "既読", s.read ? "未読に戻す" : "既読にする")}
-  ${notes ? `<div class="notes">${notes}</div>` : ""}
-</div>`;
+</div>${oob ? renderMark(t, true) : ""}`;
 }
 
 function renderNoteForms(t: TopicView): string {
@@ -248,29 +266,66 @@ function categoryClass(category: string | null): string {
   return "cat-none";
 }
 
+const LEAD = new Set([
+  "",
+  "概要",
+  "要点",
+  "何ができるか",
+  "何が変わったか",
+  "何ができるか・今との違い",
+]);
+const REASON = new Set(["記載した理由", "自分との関係"]);
+const ACTION = new Set(["対応方針", "試し方", "自分の環境での入れ方"]);
+
+function renderPart(section: MdSection, cls = ""): string {
+  const title = section.title ? `<h3>${escapeHtml(section.title)}</h3>` : "";
+  return `<section class="part ${cls}">${title}<div class="md">${renderMarkdown(section.body)}</div></section>`;
+}
+
+function renderRow(t: TopicView): string {
+  return `<a class="row" id="row-${t.id}" href="#topic-${t.id}" data-category="${escapeHtml(t.category ?? "")}">
+  <span class="row-top"><span class="cat ${categoryClass(t.category)}">${escapeHtml(t.category ?? "区分なし")}</span>${renderMark(t, false)}</span>
+  <span class="heading">${escapeHtml(t.heading)}</span>
+</a>`;
+}
+
 export function renderTopic(t: TopicView): string {
-  const cat = t.category
-    ? `<span class="cat ${categoryClass(t.category)}">${escapeHtml(t.category)}</span>`
-    : `<span class="cat cat-none">区分なし</span>`;
-  const summary = t.summary || mdExcerpt(t.body_md ?? "");
-  // Imported digests repeat their sources inside body_md.
-  const sourcesInBody = t.sources.every((s) => s.url && t.body_md?.includes(s.url));
-  return `<article class="topic" id="topic-${t.id}" data-category="${escapeHtml(t.category ?? "")}">
-  <details>
-    <summary>
-      ${cat}
-      <span class="topic-text">
-        <span class="heading">${escapeHtml(t.heading)}</span>
-        ${summary ? `<span class="excerpt">${escapeHtml(summary)}</span>` : ""}
-      </span>
-    </summary>
-    <div class="topic-body">
-      ${t.body_md ? `<div class="md">${renderMarkdown(t.body_md)}</div>` : `<p>${escapeHtml(summary)}</p>`}
-      ${sourcesInBody ? "" : renderSourceList(t.sources)}
-      ${renderNoteForms(t)}
+  // Imported digests repeat their sources in the body; keep that section only
+  // when it holds a link the structured sources lack.
+  const known = new Set(t.sources.map((s) => s.url));
+  const sections = splitSections(t.body_md ?? "").filter(
+    (s) =>
+      s.title !== "出典" ||
+      [...s.body.matchAll(/\]\((https?:[^\s)]+)\)/g)].some((m) => !known.has(m[1] ?? "")),
+  );
+  const lead = sections.filter((s) => LEAD.has(s.title));
+  const reason = sections.filter((s) => REASON.has(s.title));
+  const action = sections.filter((s) => ACTION.has(s.title));
+  const detail = sections.filter((s) => s.title === "詳細");
+  const rest = sections.filter((s) => ![lead, reason, action, detail].some((g) => g.includes(s)));
+  return `<article class="topic" id="topic-${t.id}" tabindex="-1" hidden>
+  <div class="topic-scroll">
+    <a class="back" href="#">← 話題の一覧</a>
+    <span class="cat ${categoryClass(t.category)}">${escapeHtml(t.category ?? "区分なし")}</span>
+    <h2>${escapeHtml(t.heading)}</h2>
+    <div class="topic-grid">
+      <div class="topic-main">
+        ${lead.length ? lead.map((s) => renderPart({ ...s, title: "" }, "lead")).join("") : t.summary ? `<p class="part lead">${escapeHtml(t.summary)}</p>` : ""}
+        ${rest.map((s) => renderPart(s)).join("")}
+        ${detail.map((s) => `<details class="part more"><summary>くわしく</summary><div class="md">${renderMarkdown(s.body)}</div></details>`).join("")}
+      </div>
+      <div class="topic-side">
+        ${action.map((s) => renderPart(s, "action")).join("")}
+        ${reason.map((s) => renderPart(s, "reason")).join("")}
+        ${renderSources(t.sources)}
+      </div>
     </div>
-  </details>
-  ${renderTriage(t)}
+  </div>
+  <footer class="topic-bar">
+    ${renderTriage(t, false)}
+    ${renderNoteForms(t)}
+    <span class="steps"><button type="button" data-step="-1">‹ 前</button><button type="button" data-step="1">次 ›</button></span>
+  </footer>
 </article>`;
 }
 
@@ -294,7 +349,7 @@ function renderTopicToolbar(topics: TopicView[]): string {
     <button type="button" class="chip" data-filter-untriaged aria-pressed="false">未仕分けだけ</button>
     ${categories.size > 1 ? chips : ""}
   </span>
-  <span class="keys"><kbd>j</kbd><kbd>k</kbd> 移動 <kbd>Enter</kbd> 開く <kbd>1</kbd>–<kbd>5</kbd> 評価して次へ <kbd>t</kbd> タスク <kbd>r</kbd> 既読にして次へ <kbd>c</kbd> コメント</span>
+  <span class="keys"><kbd>j</kbd><kbd>k</kbd> 移動 <kbd>Enter</kbd> くわしく <kbd>1</kbd>–<kbd>5</kbd> 評価して次へ <kbd>t</kbd> タスク <kbd>r</kbd> 既読にして次へ <kbd>c</kbd> コメント</span>
 </div>`;
 }
 
@@ -351,18 +406,23 @@ export function renderDetailPage(doc: DocumentDetail, outlineWebUrl: string | nu
   ]
     .filter(Boolean)
     .join(" · ");
-  const body = `<nav class="crumb"><a href="/">← ダイジェスト一覧</a></nav>
-<header class="doc-header">
+  const body = `<div class="doc-head">
+  <a class="crumb" href="/">← 一覧</a>
   <h1>${escapeHtml(doc.title)}</h1>
-  <div class="doc-meta">${meta}</div>
-</header>
-${doc.topics.length ? renderTopicToolbar(doc.topics) : `<p class="empty">話題がありません</p>`}
-<section class="topics">
-${doc.topics.map(renderTopic).join("\n")}
-</section>
-<p id="no-match" class="empty" hidden>条件に合う話題がありません</p>
-${renderItems(doc)}`;
-  return layout(doc.title, body);
+  <span class="doc-meta">${meta}</span>
+  ${doc.topics.length ? renderTopicToolbar(doc.topics) : ""}
+</div>
+<div class="panes">
+  <nav class="topic-list" aria-label="話題">
+    ${doc.topics.map(renderRow).join("\n")}
+    <p id="no-match" class="empty"${doc.topics.length ? " hidden" : ""}>${doc.topics.length ? "条件に合う話題がありません" : "話題がありません"}</p>
+    ${renderItems(doc)}
+  </nav>
+  <div class="reader">
+    ${doc.topics.map(renderTopic).join("\n")}
+  </div>
+</div>`;
+  return layout(doc.title, body, { bodyClass: "app" });
 }
 
 // ---- search ----
@@ -394,7 +454,7 @@ export function renderSearchPage(q: string, hits: SearchHit[]): string {
 <div id="search-results">
 ${q.trim() ? renderSearchResults(hits) : `<p class="empty">キーワードを入力してください</p>`}
 </div>`;
-  return layout(`検索: ${q}`, body, searchInputHtml(q));
+  return layout(`検索: ${q}`, body, { searchInput: searchInputHtml(q) });
 }
 
 // Live htmx search: typing swaps #search-results without a page reload; the

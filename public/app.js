@@ -1,6 +1,46 @@
-const rows = [...document.querySelectorAll(".topic")];
-const triageOf = (row) => row.querySelector(".triage");
-const isUntriaged = (row) => triageOf(row).dataset.untriaged === "true";
+const rows = [...document.querySelectorAll(".row")];
+const topicOf = (row) => document.getElementById(row.id.replace("row-", "topic-"));
+const isUntriaged = (row) => row.querySelector(".mark").dataset.untriaged === "true";
+const current = () => rows.find((row) => row.getAttribute("aria-current") === "true");
+
+// ---- picking a topic ----
+
+function show(row) {
+  const previous = current();
+  if (previous && previous !== row) {
+    previous.removeAttribute("aria-current");
+    topicOf(previous).hidden = true;
+  }
+  row.setAttribute("aria-current", "true");
+  topicOf(row).hidden = false;
+  row.scrollIntoView({ block: "nearest" });
+}
+
+// The hash is the selection, so the phone's back button returns to the list.
+function showFromHash() {
+  const row = rows.find((r) => r.hash === location.hash);
+  document.body.classList.toggle("reading", row !== undefined);
+  if (row) show(row);
+  else if (rows[0] && !current()) show(rows[0]);
+}
+
+function step(delta) {
+  const visible = rows.filter((row) => !row.hidden);
+  const index = visible.indexOf(current());
+  const next = index < 0 ? visible[0] : visible[index + delta];
+  if (!next) return;
+
+  history.replaceState(null, "", next.hash);
+  showFromHash();
+  topicOf(next).focus({ preventScroll: true });
+}
+
+window.addEventListener("hashchange", showFromHash);
+showFromHash();
+
+for (const button of document.querySelectorAll("[data-step]")) {
+  button.addEventListener("click", () => step(Number(button.dataset.step)));
+}
 
 // ---- counts and filters ----
 
@@ -13,8 +53,8 @@ function updateCounts() {
   document.getElementById("done-bar").value = rows.length - untriaged;
 }
 
-// Runs only when a filter is clicked, so a row that has just been triaged
-// stays where it is instead of vanishing under the pointer.
+// Runs only when a filter is clicked, so a topic that has just been triaged
+// stays in the list instead of vanishing.
 function applyFilters() {
   const untriagedOnly =
     document.querySelector("[data-filter-untriaged]").getAttribute("aria-pressed") === "true";
@@ -24,7 +64,9 @@ function applyFilters() {
       (untriagedOnly && !isUntriaged(row)) ||
       (category !== null && row.dataset.category !== category.dataset.filterCategory);
   }
-  document.getElementById("no-match").hidden = rows.some((row) => !row.hidden);
+  const first = rows.find((row) => !row.hidden);
+  document.getElementById("no-match").hidden = first !== undefined;
+  if (first && current().hidden) show(first);
 }
 
 for (const chip of document.querySelectorAll(".chip")) {
@@ -42,58 +84,34 @@ for (const chip of document.querySelectorAll(".chip")) {
 
 // ---- keyboard ----
 
-function focusRow(row) {
-  row.querySelector("summary").focus({ preventScroll: true });
-  row.scrollIntoView({ block: "nearest" });
-}
-
-function moveFrom(row, step) {
-  const visible = rows.filter((r) => !r.hidden);
-  const next = row ? visible[visible.indexOf(row) + step] : visible[0];
-  if (next) focusRow(next);
-  return next;
-}
-
-// Reading with the body open continues with the next body open.
-function advance(row) {
-  const details = row.querySelector("details");
-  const next = moveFrom(row, 1);
-  if (next && details.open) {
-    details.open = false;
-    next.querySelector("details").open = true;
-    focusRow(next);
-  }
-}
-
 document.addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
-  if (event.target.closest("input, select, textarea")) {
-    if (event.key === "Escape") event.target.closest(".topic")?.querySelector("summary").focus();
-    return;
-  }
-
-  const row = document.activeElement.closest(".topic");
-  if (event.key === "j" || event.key === "k") {
-    moveFrom(row, event.key === "j" ? 1 : -1);
-    return;
-  }
+  const row = current();
   if (!row) return;
 
-  if (/^[1-5]$/.test(event.key)) {
-    const star = row.querySelector(`#star${event.key}-${row.id.slice("topic-".length)}`);
-    // Clicking the current star clears it; a key press only confirms it.
-    if (star.getAttribute("aria-pressed") !== "true") star.click();
-    advance(row);
-  } else if (event.key === "t") {
-    triageOf(row).querySelector('[id^="task-"]').click();
-  } else if (event.key === "r") {
-    const read = triageOf(row).querySelector('[id^="read-"]');
-    if (read.getAttribute("aria-pressed") !== "true") read.click();
-    advance(row);
-  } else if (event.key === "c") {
+  const topic = topicOf(row);
+  if (event.target.closest("input, select, textarea")) {
+    if (event.key === "Escape") topic.focus({ preventScroll: true });
+    return;
+  }
+
+  const press = (name) => topic.querySelector(`[id^="${name}-"]`);
+  // Clicking an active control clears it; a key press only confirms it.
+  const confirm = (button) => {
+    if (button.getAttribute("aria-pressed") !== "true") button.click();
+    step(1);
+  };
+  if (event.key === "j") step(1);
+  else if (event.key === "k") step(-1);
+  else if (/^[1-5]$/.test(event.key)) confirm(press(`star${event.key}`));
+  else if (event.key === "r") confirm(press("read"));
+  else if (event.key === "t") press("task").click();
+  else if (event.key === "c") {
     event.preventDefault();
-    row.querySelector("details").open = true;
-    row.querySelector('input[name="comment"]').focus();
+    topic.querySelector('input[name="comment"]').focus();
+  } else if (event.key === "Enter" && !event.target.closest("a, button, summary")) {
+    const more = topic.querySelector(".more");
+    if (more) more.open = !more.open;
   }
 });
 
@@ -120,10 +138,3 @@ document.addEventListener("htmx:responseError", (event) => {
       : `エラー (${event.detail.xhr.status}) のため、直前の操作は反映されていません。`,
   );
 });
-
-// Search results link to #topic-N, whose body starts collapsed.
-const linked = rows.find((row) => `#${row.id}` === location.hash);
-if (linked) {
-  linked.querySelector("details").open = true;
-  focusRow(linked);
-}
