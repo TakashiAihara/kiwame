@@ -41,3 +41,8 @@ export function mdToText(md: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+// Body text without its section headings, for a one-line preview.
+export function mdExcerpt(md: string, max = 160): string {
+  return mdToText(md.replace(/^#{1,6}\s.*$/gm, "")).slice(0, max);
+}

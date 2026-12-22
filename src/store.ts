@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { nowIso } from "./db.ts";
+import { mdToText } from "./markdown.ts";
 import type { TriagePatch } from "./schema.ts";
 
 export type DocumentRow = {
@@ -114,7 +115,7 @@ export function listDocuments(
       `SELECT d.*,
         COUNT(DISTINCT t.id) AS topic_count,
         (SELECT COUNT(*) FROM items i WHERE i.document_id = d.id) AS item_count,
-        SUM(CASE WHEN ${UNTRIAGED_COND} THEN 1 ELSE 0 END) AS untriaged_count
+        SUM(CASE WHEN t.id IS NOT NULL AND ${UNTRIAGED_COND} THEN 1 ELSE 0 END) AS untriaged_count
       ${from}
       GROUP BY d.id
       ORDER BY COALESCE(d.period_end, d.generated_at, d.created_at) DESC, d.id DESC
@@ -272,7 +273,7 @@ export function search(db: Database, q: string, limit = 50): SearchHit[] {
   const needle = q.toLowerCase();
   const snippetOf = (text: string | null): string => {
     if (!text) return "";
-    const flat = text.replace(/\s+/g, " ").trim();
+    const flat = mdToText(text);
     const idx = flat.toLowerCase().indexOf(needle);
     if (idx < 0) return flat.slice(0, 160);
     const start = Math.max(0, idx - 60);

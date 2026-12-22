@@ -8,10 +8,12 @@ import { getDocument, listDocuments, listFeeds, search } from "./store.ts";
 import { renderDetailPage, renderListPage, renderSearchPage, type ListView } from "./web.ts";
 import { escapeHtml } from "./html.ts";
 import htmxJsPath from "../public/htmx.min.js" with { type: "file" };
+import appJsPath from "../public/app.js" with { type: "file" };
 import appCssPath from "../public/app.css" with { type: "file" };
 
 const STATIC_FILES: Record<string, string> = {
   "/static/htmx.min.js": htmxJsPath,
+  "/static/app.js": appJsPath,
   "/static/app.css": appCssPath,
 };
 
@@ -59,7 +61,9 @@ app.get("/login", (c) => {
   <h1>kiwame</h1>
   ${error ? `<p class="login-error">${escapeHtml(error)}</p>` : ""}
   <form method="post" action="/login">
-    <input type="password" name="token" placeholder="API トークン" autocomplete="current-password" required autofocus>
+    <label for="token">アクセスキー</label>
+    <input type="password" id="token" name="token" autocomplete="current-password" aria-describedby="token-help" required autofocus>
+    <p id="token-help" class="login-help">この画面を開くための共通の鍵です。サーバーに <code>KIWAME_API_TOKEN</code> として設定した値を入れます。一度入れると 30 日間は聞かれません。</p>
     <button type="submit">ログイン</button>
   </form>
 </main></body></html>`);
@@ -69,7 +73,7 @@ app.post("/login", async (c) => {
   const body = await c.req.parseBody();
   const token = typeof body.token === "string" ? body.token : "";
   if (config.apiToken && token !== config.apiToken) {
-    return c.redirect("/login?error=" + encodeURIComponent("トークンが違います"));
+    return c.redirect("/login?error=" + encodeURIComponent("アクセスキーが違います"));
   }
   if (config.apiToken) {
     setCookie(c, "kiwame_token", config.apiToken, {
