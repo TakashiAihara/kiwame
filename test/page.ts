@@ -10,7 +10,7 @@ export function page(overrides: Partial<Page> = {}): Page {
     summary: ["first", "second"],
     why: ["reason"],
     next: ["step"],
-    detail: ["deep detail"],
+    detail: "deep detail",
     tasks: ["do it"],
     questions: [{ question: "why?", answer: "because" }],
     sources: [{ via: ["zenn"], title: "s", url: "https://a.example.com" }],

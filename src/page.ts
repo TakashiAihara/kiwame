@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hasHeading } from "./markdown.ts";
 import { spaceWords } from "./spacing.ts";
 
 // Spaces do not count: kiwame adds some itself, and a text it has stored must
@@ -17,6 +18,11 @@ export const line = z
   .regex(/^[^\r\n]*$/, "must be a single line")
   .pipe(text(100));
 const lines = z.tuple([line], line);
+
+// The one part that is free markdown, for the code and tables a sentence cannot
+// show. Headings stay out: the frame has its title, and with them it would grow
+// into a document of its own.
+const markdown = text(4000).refine((s) => !hasHeading(s), "must not contain headings");
 
 const question = z.strictObject({
   question: line,
@@ -78,7 +84,7 @@ const base = {
   summary: z.tuple([line, line], line),
   why: lines,
   next: lines,
-  detail: z.array(line),
+  detail: markdown.optional(),
   tasks: lines,
   questions: z.tuple([question], question),
   sources: z.tuple([source], source),

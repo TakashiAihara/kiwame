@@ -2,7 +2,7 @@
 const NEXT_TO_JAPANESE = /[\p{sc=Hira}\p{sc=Kana}\p{sc=Han}ー]/u;
 const HIRAGANA = /\p{sc=Hira}/u;
 const RUN = /[\x20-\x7e]+/g;
-const VERBATIM = /`[^`]*`|https?:\/\/\S+/g;
+const VERBATIM = /```[\s\S]*?```|`[^`]*`|https?:\/\/\S+/g;
 
 // "contains a letter" or a version such as the 5.6 of "Opus 5.6"; a bare count
 // ("約9,100個") stays attached to the word it counts.

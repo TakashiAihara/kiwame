@@ -206,3 +206,27 @@ test("the chart puts a full score on the outer ring", () => {
   });
   expect(html).toContain('class="area" points="130,32 130,96 130,96 130,96 130,96"');
 });
+
+test("the detail is markdown: code and tables are shown, headings are refused", () => {
+  const detail =
+    "OAuthの要求\n\n```http\nDPoP: OAuthの値 <b>\n# not a `heading\nRFCの番号\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |";
+  const parsed = parse({ topic_key: "k", page: page({ detail }) }).topics[0];
+  const kept = parsed && "page" in parsed ? parsed.page.detail : "";
+  expect(kept).toContain("OAuth の要求");
+  expect(kept).toContain("DPoP: OAuthの値");
+  expect(kept).toContain("RFCの番号");
+
+  const db = openDb(":memory:");
+  const id = upsertDigest(db, parse({ topic_key: "k", page: page({ detail }) })).documentId;
+  const html = renderTopic(getDocument(db, id)!.topics[0]!);
+  expect(html).toContain('<code class="language-http">DPoP: OAuthの値 &lt;b&gt;');
+  expect(html).toContain("<td>1</td>");
+  expect(search(db, "not a")[0]?.snippet).not.toContain("```");
+
+  for (const heading of ["# a", "a\n\n### b", "a\n==="]) {
+    expect(errorsOf(page({ detail: heading }))).toEqual(["topics.0.page.detail"]);
+  }
+  expect(errorsOf(page({ detail: "a".repeat(4000) }))).toBeUndefined();
+  expect(errorsOf(page({ detail: "a".repeat(4001) }))).toEqual(["topics.0.page.detail"]);
+  expect(errorsOf(page({ detail: undefined }))).toBeUndefined();
+});

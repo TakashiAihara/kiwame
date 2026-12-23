@@ -310,7 +310,7 @@ type TopicMatch = {
 
 // The text the words were found in, so that the snippet can show them.
 function matchedText(r: TopicMatch): string {
-  if (r.page) return r.page_match ?? r.suggestion_match ?? r.summary ?? "";
+  if (r.page) return mdToText(r.page_match ?? r.suggestion_match ?? r.summary ?? "");
   return mdToText(r.summary ?? r.body_md ?? "");
 }
 

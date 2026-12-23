@@ -42,6 +42,10 @@ export function mdToText(md: string): string {
     .trim();
 }
 
+export function hasHeading(md: string): boolean {
+  return marked.lexer(md).some((token) => token.type === "heading");
+}
+
 export type MdSection = { title: string; body: string };
 
 // Splits body text at its headings so the UI can place each part by role.
