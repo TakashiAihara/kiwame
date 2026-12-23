@@ -4,7 +4,7 @@ import { upsertDigest } from "../src/ingest.ts";
 import type { Page } from "../src/page.ts";
 import { digestInputSchema } from "../src/schema.ts";
 import { updateTriage } from "../src/store.ts";
-import { listTopics, listVias, type TopicFilter } from "../src/topic-list.ts";
+import { isTopicSort, listTopics, listVias, type TopicFilter } from "../src/topic-list.ts";
 import { renderTopicsPage } from "../src/web.ts";
 import { page } from "./page.ts";
 
@@ -122,4 +122,62 @@ test("pages follow each other without gaps, and the link keeps the filter", () =
     offset: "1",
     category: "対応検討",
   });
+});
+
+test("each order breaks its ties by the total, dates by the oldest source and the time", () => {
+  const db = openDb(":memory:");
+  const scored = (key: string, scores: Partial<Page["scores"]>, dates: string[]) => {
+    const topic = typed(key, scores);
+    const sources = dates.map((published_on) => ({ ...topic.page.sources[0], published_on }));
+    return { ...topic, page: { ...topic.page, sources } };
+  };
+  upsertDigest(
+    db,
+    digestInputSchema.parse({
+      feed: "a",
+      title: "t",
+      topics: [
+        scored("low", { urgency: 11, learning: 5 }, ["2026-12-03"]),
+        scored("high", { importance: 20, learning: 5 }, ["2026-12-09", "2026-12-02"]),
+        scored("middle", { relevance: 13, learning: 5 }, ["2026-12-01"]),
+      ],
+    }),
+  );
+  const names = (sort: TopicFilter["sort"]) =>
+    listTopics(db, { categories: [], unread: false, sort, limit: 9, offset: 0 }).topics.map(
+      (t) => t.heading,
+    );
+  expect(names("total")).toEqual(["high", "middle", "low"]);
+  expect(names("learning")).toEqual(["high", "middle", "low"]);
+  expect(names("published")).toEqual(["low", "high", "middle"]);
+});
+
+test("an imported topic sorts by its own date, not by the day of the import", () => {
+  const { db, names } = setup();
+  db.exec("UPDATE topics SET created_at = '2026-12-01T00:00:00.000Z'");
+  db.exec("UPDATE topics SET created_at = '2026-12-20T00:00:00.000Z' WHERE heading = 'old'");
+  expect(names({ sort: "registered" }).at(-1)).toBe("old");
+});
+
+test("a page's own places win over the feed of its digest", () => {
+  const db = openDb(":memory:");
+  upsertDigest(
+    db,
+    digestInputSchema.parse({ feed: "hatebu-tech", title: "t", topics: [typed("page", {})] }),
+  );
+  const count = (via: string) =>
+    listTopics(db, { via, categories: [], unread: false, sort: "total", limit: 9, offset: 0 })
+      .total;
+  expect([count("zenn"), count("hatebu")]).toEqual([1, 0]);
+  expect(listVias(db)).toEqual(["hatebu", "zenn"]);
+});
+
+test("only the listed orders are accepted", () => {
+  expect(["total", "published", "toString", "", undefined].map(isTopicSort)).toEqual([
+    true,
+    true,
+    false,
+    false,
+    false,
+  ]);
 });

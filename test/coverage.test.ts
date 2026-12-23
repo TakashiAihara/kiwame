@@ -42,6 +42,25 @@ test("older digests count by their feed, on every day of their period", () => {
   expect(short(coverage(db, "2026-12-02", "2026-12-03"))).toEqual(["02 hatebu ?", "03 hatebu -"]);
 });
 
+test("two runs of one day add up and are both named; a digest may give only its end", () => {
+  const { db, run } = setup();
+  const first = run("morning", "2026-12-21", "2026-12-21", [{ via: "x", count: 5 }]);
+  const second = run("evening", "2026-12-21", "2026-12-21", [{ via: "x", count: 2 }]);
+  upsertDigest(
+    db,
+    digestInputSchema.parse({ feed: "discover", title: "t", period: { end: "2026-12-22" } }),
+  );
+  const rows = coverage(db, "2026-12-21", "2026-12-22");
+  expect(short(rows)).toEqual(["21 discover -", "21 x 7", "22 discover ?", "22 x -"]);
+  expect(rows[1]?.digests.toSorted()).toEqual([first.documentId, second.documentId].toSorted());
+});
+
+test("a place known from another month is listed as missing", () => {
+  const { db, run } = setup();
+  run("github-trending", "2026-11-01", "2026-11-01");
+  expect(short(coverage(db, "2026-12-01", "2026-12-01"))).toEqual(["01 github-trending -"]);
+});
+
 test("the range is checked", async () => {
   const { db } = setup();
   const app = new Hono<ApiEnv>();

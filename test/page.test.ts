@@ -7,8 +7,9 @@ import { openDb } from "../src/db.ts";
 import { upsertDigest } from "../src/ingest.ts";
 import { digestInputSchema } from "../src/schema.ts";
 import { getDocument, search, setTopicTags } from "../src/store.ts";
+import { renderRadar } from "../src/radar.ts";
 import { renderTopic } from "../src/web.ts";
-import { totalScore } from "../src/page.ts";
+import { publishedOn, totalScore } from "../src/page.ts";
 import { page } from "./page.ts";
 
 const digest = (topic: unknown) => ({ feed: "f", title: "t", topics: [topic] });
@@ -109,5 +110,43 @@ test("the author's tags and the person's stay apart across a republish and are b
 test("the total is the sum of the five scores", () => {
   const scores = { urgency: 20, importance: 19, relevance: 18, learning: 7, improvement: 0 };
   expect(totalScore(scores)).toBe(64);
+  expect(totalScore({ ...scores, improvement: 5 })).toBe(69);
   expect(errorsOf({ ...page(), scores })).toBeUndefined();
+  for (const urgency of [21, -1]) {
+    expect(errorsOf({ ...page(), scores: { ...scores, urgency } })).toEqual([
+      "topics.0.page.scores.urgency",
+    ]);
+  }
+});
+
+test("answers and tags have a length limit, and answers get their spaces too", () => {
+  const answered = (answer: string) => page({ questions: [{ question: "q", answer }] });
+  expect(errorsOf(answered("a".repeat(200)))).toBeUndefined();
+  expect(errorsOf(answered("a".repeat(201)))).toEqual(["topics.0.page.questions.0.answer"]);
+  expect(errorsOf(page({ tags: ["a".repeat(30)] }))).toBeUndefined();
+  expect(errorsOf(page({ tags: ["a".repeat(31)] }))).toEqual(["topics.0.page.tags.0"]);
+
+  const [topic] = parse({ topic_key: "k", page: answered("GitHubで") }).topics;
+  expect(topic && "page" in topic && topic.page.questions[0].answer).toBe("GitHub で");
+});
+
+test("the publication date is that of the oldest source", () => {
+  const source = page().sources[0];
+  const dated = ["2026-12-09", "2026-12-02", "2026-12-05"].map((d) => ({
+    ...source,
+    published_on: d,
+  }));
+  expect(publishedOn({ ...page(), sources: [source, ...dated] })).toBe("2026-12-02");
+  expect(publishedOn(page())).toBeNull();
+});
+
+test("the chart puts a full score on the outer ring", () => {
+  const html = renderRadar({
+    urgency: 20,
+    importance: 0,
+    relevance: 0,
+    learning: 0,
+    improvement: 0,
+  });
+  expect(html).toContain('class="area" points="130,32 130,96 130,96 130,96 130,96"');
 });

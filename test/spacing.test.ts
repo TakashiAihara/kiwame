@@ -8,6 +8,7 @@ test.each([
   ["ブラウザ内で動く30MBのASRモデル", "ブラウザ内で動く 30MB の ASR モデル"],
   ["VCS「jujutsu（jj）」、GitHub、Bun。", "VCS「jujutsu（jj）」、GitHub、Bun。"],
   ["画面(UI)と`bun run`を使う", "画面 (UI) と `bun run` を使う"],
+  ["約10 GB、SNS 10個", "約10 GB、SNS 10個"],
   ["コストを約25%削減、2段階", "コストを約25%削減、2段階"],
   ["Claude Codeのスキルを9か月で30本", "Claude Code のスキルを9か月で30本"],
 ])("%s", (input, expected) => {

@@ -12,7 +12,7 @@ export const TOPIC_SORTS = {
 export type TopicSort = keyof typeof TOPIC_SORTS;
 
 export function isTopicSort(value: string | undefined): value is TopicSort {
-  return value !== undefined && value in TOPIC_SORTS;
+  return value !== undefined && Object.hasOwn(TOPIC_SORTS, value);
 }
 
 const axis = (name: keyof Scores): string => `json_extract(t.page, '$.scores.${name}')`;

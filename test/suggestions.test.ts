@@ -71,14 +71,16 @@ test("the person's question waits, with its topic, until an answer is written ba
 
 test("a topic dropped from a republish stays only when the person used it", async () => {
   const { app, send, list } = setup();
-  await send("/digests", digest(topic("keep"), topic("asked"), topic("unused")));
+  await send("/digests", digest(topic("keep"), topic("asked"), topic("picked"), topic("unused")));
+  const picked = (await list()).find((s: any) => s.heading === "picked");
+  await send(`/suggestions/${picked.id}/result`, { status: "dispatched" });
   const asked = (await list()).find((s: any) => s.heading === "asked");
   await send(`/topics/${asked.topic_id}/suggestions`, { title: "mine" });
 
   const { body } = await send("/digests", digest(topic("keep")));
   const res = await app.request(`/digests/${body.document_id}`);
   const { document } = (await res.json()) as { document: { topics: { topic_key: string }[] } };
-  expect(document.topics.map((t) => t.topic_key).sort()).toEqual(["asked", "keep"]);
+  expect(document.topics.map((t) => t.topic_key).sort()).toEqual(["asked", "keep", "picked"]);
 });
 
 test("bad input is refused and unknown ids are 404", async () => {
