@@ -437,7 +437,7 @@ function pageParts(page: Page): TopicParts {
       "caution" in page ? renderLines("気になる点", page.caution) : "",
       page.detail.length ? renderMore(linesHtml(page.detail)) : "",
     ].join(""),
-    score: `<section class="part"><h3>${icon("radar")}総合 <b class="total">${totalScore(page.scores)}</b></h3>${renderRadar(page.scores)}</section>`,
+    score: `<section class="part"><h3>${icon("radar")}総合 <b class="total">${totalScore(page.scores)}</b> / 100</h3>${renderRadar(page.scores)}</section>`,
     action: renderLines(NEXT_LABEL[page.category], page.next, "action"),
     reason: renderLines("記載した理由", page.why, "reason"),
   };

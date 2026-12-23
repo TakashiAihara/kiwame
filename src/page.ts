@@ -18,9 +18,15 @@ const source = z.strictObject({
   url: z.url({ protocol: /^https?$/ }),
 });
 
-const tag = line.max(20);
+// Lowercase English words joined by hyphens: one spelling per thing, so the
+// same subject cannot split into several tags.
+const tag = z
+  .string()
+  .max(30)
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "must be lowercase words joined by hyphens");
 
-const score = z.int().min(1).max(5);
+export const SCORE_MAX = 20;
+const score = z.int().min(0).max(SCORE_MAX);
 
 // How the author rates a topic for this reader; the list is sorted by it.
 const scores = z.strictObject({
@@ -40,21 +46,9 @@ export const SCORE_LABEL: Record<keyof Scores, string> = {
   improvement: "改善",
 };
 
-// Percent. Urgency and importance decide the reading order; the rest separates
-// topics that are close.
-const SCORE_WEIGHT: Record<keyof Scores, number> = {
-  urgency: 30,
-  importance: 30,
-  relevance: 20,
-  learning: 10,
-  improvement: 10,
-};
-
-// 20 to 100. Computed here, not by the author, so the weights can change
-// without rating every topic again.
+// A plain sum out of 100, so the numbers on the chart add up to the total.
 export function totalScore(s: Scores): number {
-  const axes = Object.keys(SCORE_WEIGHT) as (keyof Scores)[];
-  return axes.reduce((sum, axis) => sum + s[axis] * SCORE_WEIGHT[axis], 0) / 5;
+  return s.urgency + s.importance + s.relevance + s.learning + s.improvement;
 }
 
 const base = {

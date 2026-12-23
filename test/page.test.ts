@@ -31,6 +31,13 @@ test("a page that breaks the type is refused at the field that is wrong", () => 
   ]);
 });
 
+test("the author's tags have one spelling", () => {
+  for (const tag of ["Claude Code", "claude_code", "脆弱性", "-x", "a--b", ""]) {
+    expect(errorsOf({ ...page(), tags: [tag] })).toEqual(["topics.0.page.tags.0"]);
+  }
+  expect(errorsOf(page({ tags: ["claude-code", "k8s", "opus-5-6"] }))).toBeUndefined();
+});
+
 test("caution belongs to 導入検討 only", () => {
   expect(errorsOf({ ...page(), caution: [] })).toEqual(["topics.0.page"]);
   expect(errorsOf(page({ category: "導入検討" }))).toEqual(["topics.0.page.caution"]);
@@ -99,17 +106,10 @@ test("the author's tags and the person's stay apart across a republish and are b
   expect(html).toMatch(/class="tag by-me".*?<\/svg>mine</);
 });
 
-test("the total runs from 20 to 100 and weighs urgency and importance most", () => {
-  const all = (n: number) => ({
-    urgency: n,
-    importance: n,
-    relevance: n,
-    learning: n,
-    improvement: n,
-  });
-  expect([totalScore(all(1)), totalScore(all(5))]).toEqual([20, 100]);
-  expect(totalScore({ ...all(1), urgency: 5 })).toBe(44);
-  expect(totalScore({ ...all(1), learning: 5 })).toBe(28);
+test("the total is the sum of the five scores", () => {
+  const scores = { urgency: 20, importance: 19, relevance: 18, learning: 7, improvement: 0 };
+  expect(totalScore(scores)).toBe(64);
+  expect(errorsOf({ ...page(), scores })).toBeUndefined();
 });
 
 test("the list puts the highest total first", () => {
@@ -135,7 +135,7 @@ test("the list puts the highest total first", () => {
   );
   expect(order).toEqual(["top", "tie", "low"]);
   expect(html).toContain('aria-label="緊急度 3、重要度 4、関連度 5、学び 1、改善 1"');
-  expect(errorsOf({ ...page(), scores: { ...page().scores, improvement: 6 } })).toEqual([
+  expect(errorsOf({ ...page(), scores: { ...page().scores, improvement: 21 } })).toEqual([
     "topics.0.page.scores.improvement",
   ]);
 });
