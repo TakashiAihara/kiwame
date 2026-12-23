@@ -154,7 +154,9 @@ test("a topic lists what its sources mention, each once and leading to its own e
   const { db, register } = setup();
   const URL_B = "https://b.example.com/post";
   const named = (name: string, about: string, seen_in: string[]) => ({ via, name, about, seen_in });
-  register("2026-12-20", { seen: { terms: [named("word", "old", [URL_A])] } });
+  register("2026-12-20", {
+    seen: { terms: [named("word", "old", [URL_A]), named("early", "e", [URL_A])] },
+  });
   const id = register("2026-12-21", {
     topics: [{ topic_key: "k", page: page({ sources: [{ via: ["x"], title: "s", url: URL_A }] }) }],
     seen: {
@@ -167,6 +169,7 @@ test("a topic lists what its sources mention, each once and leading to its own e
   expect(mentions).toEqual([
     { kind: "repo", name: "o/n", about: "does it" },
     { kind: "tool", name: "A & B", about: "<b>" },
+    { kind: "term", name: "early", about: "e" },
     { kind: "term", name: "Word", about: "new" },
   ]);
   const html = renderTopic(getDocument(db, id)!.topics[0]!, { repos: new Map(), mentions });
