@@ -16,6 +16,13 @@
         "category": "導入検討",
         "heading": "何が起きたか、何かが分かる題",
         "tags": ["Claude Code", "脆弱性"],
+        "scores": {
+          "urgency": 4,
+          "importance": 5,
+          "relevance": 5,
+          "learning": 2,
+          "improvement": 3
+        },
         "summary": ["概要の 1 行目。", "概要の 2 行目。"],
         "why": ["読者の環境のどこに当たるか。"],
         "next": ["次にすること。画面では 対応方針 / 試し方 / 自分との関係 と出る。"],
@@ -33,6 +40,7 @@
 
 - `page` の型の正本は `src/page.ts` の `pageSchema`。欄の不足、知らない欄、改行、100 文字を超える行は 400 で拒否し、どの欄かを返す
 - `page` の `tags` は書いた側 (AI) のタグ。ユーザーのタグは `PUT /topics/:id/tags` で別に持ち、再登録しても消えない
+- `scores` は 1〜5 の整数。`urgency` 緊急度 (放っておくといつ困るか) / `importance` 重要度 (影響や効果の大きさ) / `relevance` 関連度 (読者が使っている物に当たるか) / `learning` 学び (長く使える知識か) / `improvement` 改善 (作業の進め方が良くなるか)。総合点は送らない。kiwame が計算し、一覧の既定の並びに使う
 - `tasks` と `questions` は suggestions に写し、選んだか・答えたかの状態をそこで持つ。`answer` を省いた質問は「回答待ち」になる
 - 古い形 (`heading` / `category` / `summary` / `body_md` / `sources` を topic に直接書く) も受ける。`publish-md` と `import-outline` が使っている
 

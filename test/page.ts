@@ -5,6 +5,7 @@ export function page(overrides: Partial<Page> = {}): Page {
     category: "対応検討",
     heading: "heading",
     tags: ["ai-tag"],
+    scores: { urgency: 3, importance: 3, relevance: 3, learning: 3, improvement: 3 },
     summary: ["first", "second"],
     why: ["reason"],
     next: ["step"],

@@ -35,7 +35,7 @@ let shownUnpicked = null;
 
 function show(row, picked = true) {
   const previous = current();
-  if (shownUnpicked && (picked || shownUnpicked !== row)) markRead(shownUnpicked);
+  if (shownUnpicked && picked) markRead(shownUnpicked);
   shownUnpicked = picked ? null : row;
   if (picked && previous !== row) markRead(row);
   if (previous && previous !== row) {
@@ -112,6 +112,39 @@ for (const chip of document.querySelectorAll(".chip")) {
   });
 }
 
+// ---- sorting ----
+
+const sortSelect = document.getElementById("sort");
+
+function applySort() {
+  const key = sortSelect.value;
+  const scores = new Map(rows.map((row) => [row, JSON.parse(row.dataset.scores)]));
+  const value = (row, name) => scores.get(row)[name] ?? 0;
+  rows.sort(
+    (a, b) =>
+      (key === "position" ? 0 : value(b, key) - value(a, key)) ||
+      (key === "position" ? 0 : value(b, "total") - value(a, "total")) ||
+      a.dataset.position - b.dataset.position,
+  );
+  for (const row of rows) {
+    row.querySelector(".score").textContent = scores.get(row)[key] ?? "";
+    document.getElementById("no-match").before(row);
+  }
+}
+
+if (sortSelect) {
+  const saved = localStorage.getItem("sort");
+  if (saved) sortSelect.value = saved;
+  if (sortSelect.selectedIndex < 0) sortSelect.selectedIndex = 0;
+  applySort();
+  sortSelect.addEventListener("change", () => {
+    localStorage.setItem("sort", sortSelect.value);
+    applySort();
+    const first = rows.find((row) => !row.hidden);
+    if (first) show(first, false);
+  });
+}
+
 // ---- keyboard ----
 
 document.addEventListener("keydown", (event) => {
@@ -156,7 +189,8 @@ const isDark = () =>
   (document.documentElement.dataset.theme ?? (systemDark.matches ? "dark" : "light")) === "dark";
 
 function labelTheme() {
-  themeToggle.textContent = isDark() ? "明るくする" : "暗くする";
+  themeToggle.title = isDark() ? "明るくする" : "暗くする";
+  themeToggle.setAttribute("aria-label", themeToggle.title);
 }
 
 themeToggle.addEventListener("click", () => {

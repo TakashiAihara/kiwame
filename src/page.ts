@@ -20,7 +20,45 @@ const source = z.strictObject({
 
 const tag = line.max(20);
 
+const score = z.int().min(1).max(5);
+
+// How the author rates a topic for this reader; the list is sorted by it.
+const scores = z.strictObject({
+  urgency: score,
+  importance: score,
+  relevance: score,
+  learning: score,
+  improvement: score,
+});
+export type Scores = z.infer<typeof scores>;
+
+export const SCORE_LABEL: Record<keyof Scores, string> = {
+  urgency: "緊急度",
+  importance: "重要度",
+  relevance: "関連度",
+  learning: "学び",
+  improvement: "改善",
+};
+
+// Percent. Urgency and importance decide the reading order; the rest separates
+// topics that are close.
+const SCORE_WEIGHT: Record<keyof Scores, number> = {
+  urgency: 30,
+  importance: 30,
+  relevance: 20,
+  learning: 10,
+  improvement: 10,
+};
+
+// 20 to 100. Computed here, not by the author, so the weights can change
+// without rating every topic again.
+export function totalScore(s: Scores): number {
+  const axes = Object.keys(SCORE_WEIGHT) as (keyof Scores)[];
+  return axes.reduce((sum, axis) => sum + s[axis] * SCORE_WEIGHT[axis], 0) / 5;
+}
+
 const base = {
+  scores,
   heading: line,
   tags: z.tuple([tag], tag),
   summary: z.tuple([line, line], line),

@@ -1,6 +1,8 @@
 import { escapeHtml, safeHref } from "./html.ts";
 import { renderMarkdown, splitSections, type MdSection } from "./markdown.ts";
-import { NEXT_LABEL, type Page } from "./page.ts";
+import { icon, ICON_SPRITE, type IconName } from "./icons.ts";
+import { NEXT_LABEL, SCORE_LABEL, totalScore, type Page } from "./page.ts";
+import { renderRadar } from "./radar.ts";
 import type {
   DocumentDetail,
   DocumentListItem,
@@ -65,12 +67,13 @@ ${THEME_SCRIPT}
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body class="${bodyClass}">
+${ICON_SPRITE}
 <header class="site-header">
   <a class="brand" href="/">kiwame</a>
   <form class="header-search" action="/search" method="get" role="search">
     ${searchInput}
   </form>
-  <button type="button" class="theme-toggle" id="theme-toggle">明暗</button>
+  <button type="button" class="icon-btn" id="theme-toggle">${icon("sun", "when-dark")}${icon("moon", "when-light")}</button>
 </header>
 <main class="container">
 ${body}
@@ -113,8 +116,8 @@ function renderDigestTile(d: DocumentListItem, showTitle: boolean): string {
   const done = d.topic_count - d.untriaged_count;
   const state =
     d.untriaged_count > 0
-      ? `<span class="tile-left">未読 <b>${d.untriaged_count}</b> / ${d.topic_count}</span>`
-      : `<span class="tile-left">✓ ${d.topic_count} 件</span>`;
+      ? `<span class="tile-left" title="未読 / 全部">${icon("mail")}<b>${d.untriaged_count}</b> / ${d.topic_count}</span>`
+      : `<span class="tile-left" title="全部読んだ">${icon("check")}${d.topic_count}</span>`;
   return `<a class="tile${d.untriaged_count === 0 ? " done" : ""}" href="/digest/${encodeURIComponent(d.id)}" title="${escapeHtml(d.title)}">
   <span class="tile-name">${siteIcon(FEED_SITES[d.feed] ?? "")}${escapeHtml(feedLabel(d.feed))}</span>
   ${state}
@@ -146,15 +149,15 @@ export function renderListInner(view: ListView): string {
     .join("\n");
   const from = total === 0 ? 0 : offset + 1;
   const to = Math.min(offset + documents.length, total);
-  const pageButton = (label: string, target: number, disabled: boolean): string =>
-    `<button type="button" hx-get="/api/v1/digests" hx-include="#digest-filters" hx-vals='{"offset":${target}}' hx-target="#digest-list" hx-swap="innerHTML show:window:top"${disabled ? " disabled" : ""}>${label}</button>`;
+  const pageButton = (name: IconName, label: string, target: number, disabled: boolean): string =>
+    `<button type="button" class="icon-btn" aria-label="${label}" title="${label}" hx-get="/api/v1/digests" hx-include="#digest-filters" hx-vals='{"offset":${target}}' hx-target="#digest-list" hx-swap="innerHTML show:window:top"${disabled ? " disabled" : ""}>${icon(name)}</button>`;
   return `${rows || `<p class="empty">ダイジェストがありません</p>`}
 <div class="list-footer">
   <span class="list-count">${from}–${to} / ${total} 件</span>
   <span class="pager">
-    ${pageButton("« 最初", 0, offset === 0)}
-    ${pageButton("‹ 前へ", Math.max(0, offset - limit), offset === 0)}
-    ${pageButton("次へ ›", offset + limit, offset + limit >= total)}
+    ${pageButton("chevrons-left", "最初", 0, offset === 0)}
+    ${pageButton("chevron-left", "前へ", Math.max(0, offset - limit), offset === 0)}
+    ${pageButton("chevron-right", "次へ", offset + limit, offset + limit >= total)}
   </span>
 </div>`;
 }
@@ -169,15 +172,15 @@ export function renderListPage(view: ListView): string {
   const body = `<div class="page-head">
   <h1>ダイジェスト</h1>
   <form id="digest-filters" class="filters" hx-get="/api/v1/digests" hx-trigger="change" hx-target="#digest-list" hx-swap="innerHTML">
-    <label>種類
-      <select name="feed">
+    <label title="種類で絞る">${icon("funnel")}
+      <select name="feed" aria-label="種類で絞る">
         <option value="">すべて</option>
         ${feedOptions}
       </select>
     </label>
-    <label class="check">
-      <input type="checkbox" name="untriaged" value="1"${view.untriaged ? " checked" : ""}>
-      未読があるものだけ
+    <label class="chip check" title="未読があるものだけ">
+      <input type="checkbox" name="untriaged" value="1" aria-label="未読があるものだけ"${view.untriaged ? " checked" : ""}>
+      ${icon("mail")}
     </label>
   </form>
 </div>
@@ -207,7 +210,7 @@ function renderSources(sources: TopicView["sources"]): string {
         : `<div class="source"><span>${label}</span></div>`;
     })
     .join("\n");
-  return `<section class="part"><h3>元の記事 ${sources.length}</h3><div class="sources">${cards}</div></section>`;
+  return `<section class="part">${partTitle(`元の記事 ${sources.length}`)}<div class="sources">${cards}</div></section>`;
 }
 
 function triageState(t: TopicView | TopicDetail): {
@@ -235,19 +238,17 @@ export function isUntriaged(t: TopicView | TopicDetail): boolean {
 function renderMark(t: TopicView | TopicDetail, oob: boolean): string {
   const s = triageState(t);
   const text = [
-    s.interest === null ? "" : `★${s.interest}`,
-    s.task ? "タスク" : "",
-    s.comment ? "💬" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
+    s.interest === null ? "" : `${icon("star", "fill")}${s.interest}`,
+    s.task ? icon("list-todo") : "",
+    s.comment ? icon("message-circle") : "",
+  ].join("");
   return `<span id="mark-${t.id}" class="mark" data-untriaged="${isUntriaged(t)}"${oob ? ' hx-swap-oob="true"' : ""}>${text}</span>`;
 }
 
 // The author's tags and the person's own, told apart; both lead to a search.
 function renderTags(t: TopicView | TopicDetail, oob: boolean): string {
   const chip = (tag: string, cls: string, label: string) =>
-    `<a class="tag ${cls}" href="/search?q=${encodeURIComponent(tag)}" title="${label}">${escapeHtml(tag)}</a>`;
+    `<a class="tag ${cls}" href="/search?q=${encodeURIComponent(tag)}" title="${label}">${icon(cls === "by-ai" ? "bot" : "user")}${escapeHtml(tag)}</a>`;
   const chips = [
     ...(t.page?.tags ?? []).map((tag) => chip(tag, "by-ai", "AI が付けたタグ")),
     ...t.tags.map((tag) => chip(tag, "by-me", "自分で付けたタグ")),
@@ -274,14 +275,14 @@ export function renderTriage(t: TopicView | TopicDetail, oob = true): string {
     .map((i) => {
       const current = s.interest === i;
       const filled = s.interest !== null && i <= s.interest;
-      return `<button type="button" id="star${i}-${id}" class="star${filled ? " on" : ""}" aria-pressed="${current}" aria-label="関心度 ${i}" title="${current ? "もう一度押すと未評価に戻す" : `関心度 ${i}`}" hx-patch="/api/v1/topics/${id}/triage" hx-vals='{"interest":${current ? '""' : i}}' hx-target="#triage-${id}" hx-swap="outerHTML">${filled ? "★" : "☆"}</button>`;
+      return `<button type="button" id="star${i}-${id}" class="star${filled ? " on" : ""}" aria-pressed="${current}" aria-label="関心度 ${i}" title="${current ? "もう一度押すと未評価に戻す" : `関心度 ${i}`}" hx-patch="/api/v1/topics/${id}/triage" hx-vals='{"interest":${current ? '""' : i}}' hx-target="#triage-${id}" hx-swap="outerHTML">${icon("star", filled ? "fill" : "")}</button>`;
     })
     .join("");
 
   return `<div id="triage-${id}" class="triage">
   <span class="stars" role="group" aria-label="関心度">${stars}</span>
-  ${button("task", "triage-btn", s.task, { task_flag: !s.task }, "タスク", s.task ? "タスクから外す" : "タスクにする")}
-  ${button("read", "triage-btn", s.read, { read: !s.read }, "既読", s.read ? "未読に戻す" : "既読にする")}
+  ${button("task", "triage-btn", s.task, { task_flag: !s.task }, icon("list-todo"), s.task ? "タスクから外す" : "タスクにする")}
+  ${button("read", "triage-btn", s.read, { read: !s.read }, icon("mail", "when-off") + icon("mail-open", "when-on"), s.read ? "未読に戻す" : "既読にする")}
 </div>${oob ? renderMark(t, true) + renderTags(t, true) : ""}`;
 }
 
@@ -311,7 +312,7 @@ export function renderSuggestions(
     title: string,
   ) =>
     `<button type="button" id="${cls}-${s.id}" class="${cls}" aria-label="${title}" title="${title}" hx-post="/api/v1/suggestions/${s.id}/result" hx-vals='{"status":"${status}"}' ${target}>${label}</button>`;
-  const dismiss = (s: SuggestionRow) => statusButton(s, "dismissed", "dismiss", "×", "消す");
+  const dismiss = (s: SuggestionRow) => statusButton(s, "dismissed", "dismiss", icon("x"), "消す");
 
   if (kind === "task") {
     if (shown.length === 0) return `<section id="${id}" hidden></section>`;
@@ -319,27 +320,27 @@ export function renderSuggestions(
       .map((s) => {
         const picked = s.status !== "candidate";
         const pick = picked
-          ? statusButton(s, "candidate", "pick on", "✓ やる", "選ぶのをやめる")
-          : statusButton(s, "dispatched", "pick", "やる", "タスクとして選ぶ");
+          ? statusButton(s, "candidate", "pick on", icon("check"), "選ぶのをやめる")
+          : statusButton(s, "dispatched", "pick", icon("plus"), "タスクとして選ぶ");
         return `<li><span>${escapeHtml(s.title)}</span>${pick}${dismiss(s)}</li>`;
       })
       .join("\n");
-    return `<section id="${id}" class="part tasks"><h3>タスク候補</h3><ul>${rows}</ul></section>`;
+    return `<section id="${id}" class="part tasks">${partTitle("タスク候補")}<ul>${rows}</ul></section>`;
   }
 
   const rows = shown
     .map((s) => {
       const answer = s.answer
         ? `<dd>${escapeHtml(s.answer)}</dd>`
-        : `<dd class="waiting">回答待ち</dd>`;
-      return `<div class="qa${s.by_user ? " mine" : ""}"><dt><span>${escapeHtml(s.title)}</span>${dismiss(s)}</dt>${answer}</div>`;
+        : `<dd class="waiting" title="回答待ち">${icon("clock")}<span class="sr-only">回答待ち</span></dd>`;
+      return `<div class="qa${s.by_user ? " mine" : ""}"><dt>${s.by_user ? icon("user") : ""}<span>${escapeHtml(s.title)}</span>${dismiss(s)}</dt>${answer}</div>`;
     })
     .join("\n");
-  return `<section id="${id}" class="part questions"><h3>Q&amp;A</h3>
+  return `<section id="${id}" class="part questions">${partTitle("Q&A")}
   ${rows ? `<dl>${rows}</dl>` : ""}
   <form class="inline-form" hx-post="/api/v1/topics/${topicId}/suggestions" ${target}>
     <input type="text" id="ask-${topicId}" name="title" placeholder="聞きたいことを書く" aria-label="質問" maxlength="500" required>
-    <button type="submit">質問する</button>
+    <button type="submit" class="icon-btn" aria-label="質問する" title="質問する">${icon("send")}</button>
   </form>
 </section>`;
 }
@@ -362,14 +363,53 @@ const LEAD = new Set([
 const REASON = new Set(["記載した理由", "自分との関係"]);
 const ACTION = new Set(["対応方針", "試し方", "自分の環境での入れ方"]);
 
+const PART_ICONS: Record<string, IconName> = {
+  概要: "file-text",
+  気になる点: "triangle-alert",
+  記載した理由: "target",
+  自分との関係: "user",
+  対応方針: "shield-alert",
+  試し方: "flask-conical",
+  タスク候補: "list-todo",
+  "Q&A": "circle-question-mark",
+};
+
+function partTitle(title: string): string {
+  const name = title.startsWith("元の記事") ? "newspaper" : (PART_ICONS[title] ?? "info");
+  return `<h3>${icon(name)}${escapeHtml(title)}</h3>`;
+}
+
+const CATEGORY_ICONS: Record<string, IconName> = {
+  対応検討: "shield-alert",
+  導入検討: "flask-conical",
+  新しい知識: "lightbulb",
+};
+
+function categoryIcon(category: string | null): string {
+  const label = category || "区分なし";
+  return `<span class="cat ${categoryClass(category)}" title="${escapeHtml(label)}">${icon(CATEGORY_ICONS[label] ?? "info")}<span class="sr-only">${escapeHtml(label)}</span></span>`;
+}
+
 function renderPart(section: MdSection, cls = ""): string {
-  return `<section class="part ${cls}"><h3>${escapeHtml(section.title)}</h3><div class="md">${renderMarkdown(section.body)}</div></section>`;
+  return `<section class="part ${cls}">${partTitle(section.title)}<div class="md">${renderMarkdown(section.body)}</div></section>`;
+}
+
+// The keys the list can be sorted by; app.js reads them from the row.
+function sortKeys(t: TopicView): Record<string, number> {
+  const s = t.page?.scores;
+  return s ? { total: totalScore(s), ...s } : {};
+}
+
+function byTotal(a: TopicView, b: TopicView): number {
+  return (sortKeys(b).total ?? 0) - (sortKeys(a).total ?? 0) || a.position - b.position;
 }
 
 function renderRow(t: TopicView): string {
-  return `<a class="row" id="row-${t.id}" href="#topic-${t.id}" data-category="${escapeHtml(t.category ?? "")}">
-  <span class="row-top"><span class="cat ${categoryClass(t.category)}">${escapeHtml(t.category ?? "区分なし")}</span>${renderMark(t, false)}</span>
+  const keys = sortKeys(t);
+  return `<a class="row" id="row-${t.id}" href="#topic-${t.id}" data-category="${escapeHtml(t.category ?? "")}" data-position="${t.position}" data-scores='${JSON.stringify(keys)}'>
+  <span class="row-side">${categoryIcon(t.category)}<b class="score">${keys.total ?? ""}</b></span>
   <span class="heading">${siteIcon(hostOf(t.sources.find((s) => s.url)?.url ?? ""))}${escapeHtml(t.heading)}</span>
+  ${renderMark(t, false)}
 </a>`;
 }
 
@@ -379,14 +419,14 @@ function linesHtml(lines: readonly string[]): string {
 
 function renderLines(title: string, lines: readonly string[], cls = ""): string {
   if (lines.length === 0) return "";
-  return `<section class="part ${cls}"><h3>${title}</h3>${linesHtml(lines)}</section>`;
+  return `<section class="part ${cls}">${partTitle(title)}${linesHtml(lines)}</section>`;
 }
 
 function renderMore(html: string): string {
-  return `<details class="part more"><summary>くわしく</summary>${html}</details>`;
+  return `<details class="part more"><summary>${icon("layers")}くわしく${icon("chevron-right", "turn")}</summary>${html}</details>`;
 }
 
-type TopicParts = { main: string; action: string; reason: string };
+type TopicParts = { main: string; score: string; action: string; reason: string };
 
 function pageParts(page: Page): TopicParts {
   return {
@@ -395,6 +435,7 @@ function pageParts(page: Page): TopicParts {
       "caution" in page ? renderLines("気になる点", page.caution) : "",
       page.detail.length ? renderMore(linesHtml(page.detail)) : "",
     ].join(""),
+    score: `<section class="part"><h3>${icon("radar")}総合 <b class="total">${totalScore(page.scores)}</b></h3>${renderRadar(page.scores)}</section>`,
     action: renderLines(NEXT_LABEL[page.category], page.next, "action"),
     reason: renderLines("記載した理由", page.why, "reason"),
   };
@@ -423,6 +464,7 @@ function markdownParts(t: TopicView): TopicParts {
       ...rest.map((s) => renderPart(s)),
       ...detail.map((s) => renderMore(`<div class="md">${renderMarkdown(s.body)}</div>`)),
     ].join(""),
+    score: "",
     action: action.map((s) => renderPart(s, "action")).join(""),
     reason: reason.map((s) => renderPart(s, "reason")).join(""),
   };
@@ -432,8 +474,8 @@ export function renderTopic(t: TopicView): string {
   const parts = t.page ? pageParts(t.page) : markdownParts(t);
   return `<article class="topic" id="topic-${t.id}" tabindex="-1" hidden>
   <div class="topic-scroll">
-    <a class="back" href="#">← 話題の一覧 (未読 <b data-left></b>)</a>
-    <span class="cat ${categoryClass(t.category)}">${escapeHtml(t.category ?? "区分なし")}</span>
+    <a class="back" href="#" aria-label="話題の一覧へ戻る">${icon("arrow-left")}${icon("mail")}<b data-left></b></a>
+    <span class="cat ${categoryClass(t.category)}">${icon(CATEGORY_ICONS[t.category ?? ""] ?? "info")} ${escapeHtml(t.category ?? "区分なし")}</span>
     <h2>${escapeHtml(t.heading)}</h2>
     ${renderTags(t, false)}
     <div class="topic-grid">
@@ -442,6 +484,7 @@ export function renderTopic(t: TopicView): string {
         ${renderSuggestions(t.id, "question", t.suggestions)}
       </div>
       <div class="topic-side">
+        ${parts.score}
         ${parts.action}
         ${renderSuggestions(t.id, "task", t.suggestions)}
         ${parts.reason}
@@ -451,10 +494,17 @@ export function renderTopic(t: TopicView): string {
   </div>
   <footer class="topic-bar">
     ${renderTriage(t, false)}
-    <span class="steps"><button type="button" data-step="-1">‹ 前</button><button type="button" class="next" data-step="1">次 ›</button></span>
+    <span class="steps"><button type="button" class="icon-btn" data-step="-1" aria-label="前の話題" title="前の話題">${icon("chevron-left")}</button><button type="button" class="icon-btn next" data-step="1" aria-label="次の話題" title="次の話題">${icon("chevron-right")}</button></span>
     ${renderNoteForms(t)}
   </footer>
 </article>`;
+}
+
+function renderSort(): string {
+  const options = [["total", "総合"], ...Object.entries(SCORE_LABEL), ["position", "登録順"]].map(
+    ([value, label]) => `<option value="${value}">${label}</option>`,
+  );
+  return `<label class="sort" title="並べ替え">${icon("arrow-down-wide-narrow")}<select id="sort" aria-label="並べ替え">${options.join("")}</select></label>`;
 }
 
 // Filters and counts run in public/app.js over the rows already on the page.
@@ -467,17 +517,28 @@ function renderTopicToolbar(topics: TopicView[]): string {
   const chips = [...categories]
     .map(
       ([name, n]) =>
-        `<button type="button" class="chip" data-filter-category="${escapeHtml(name)}" aria-pressed="false">${escapeHtml(name || "区分なし")} ${n}</button>`,
+        `<button type="button" class="chip" data-filter-category="${escapeHtml(name)}" aria-pressed="false">${categoryIcon(name)}${n}</button>`,
     )
     .join("\n");
   return `<div class="toolbar">
-  <span class="toolbar-progress"><span id="left-count">未読 <b data-left>${untriaged}</b> / ${topics.length}</span>
+  <span class="toolbar-progress"><span id="left-count" title="未読 / 全部">${icon("mail")}<b data-left>${untriaged}</b> / ${topics.length}</span>
     <progress id="done-bar" max="${Math.max(topics.length, 1)}" value="${topics.length - untriaged}" aria-label="既読"></progress></span>
   <span class="chips">
-    <button type="button" class="chip" data-filter-untriaged aria-pressed="false">未読だけ</button>
+    <button type="button" class="chip" data-filter-untriaged aria-pressed="false" aria-label="未読だけ" title="未読だけ">${icon("mail")}</button>
     ${categories.size > 1 ? chips : ""}
   </span>
-  <span class="keys"><kbd>j</kbd><kbd>k</kbd> 移動 <kbd>Enter</kbd> くわしく <kbd>1</kbd>–<kbd>5</kbd> 評価して次へ <kbd>t</kbd> タスク <kbd>r</kbd> 未読に戻す <kbd>c</kbd> コメント <kbd>q</kbd> 質問</span>
+  ${topics.some((t) => t.page) ? renderSort() : ""}
+  <details class="keys"><summary class="icon-btn" aria-label="キー操作" title="キー操作">${icon("keyboard")}</summary>
+    <ul>
+      <li><kbd>j</kbd><kbd>k</kbd> 移動</li>
+      <li><kbd>Enter</kbd> くわしく</li>
+      <li><kbd>1</kbd>–<kbd>5</kbd> 評価して次へ</li>
+      <li><kbd>t</kbd> タスク</li>
+      <li><kbd>r</kbd> 未読に戻す</li>
+      <li><kbd>c</kbd> コメント</li>
+      <li><kbd>q</kbd> 質問</li>
+    </ul>
+  </details>
 </div>`;
 }
 
@@ -517,7 +578,7 @@ ${rows}
     })
     .join("\n");
   return `<section class="doc-items">
-  <details><summary>見かけたもの (${doc.items.length})</summary>
+  <details><summary>${icon("eye")}見かけたもの ${doc.items.length}</summary>
 ${sections}
   </details>
 </section>`;
@@ -535,14 +596,14 @@ export function renderDetailPage(doc: DocumentDetail, outlineWebUrl: string | nu
     .filter(Boolean)
     .join(" · ");
   const body = `<div class="doc-head">
-  <a class="crumb" href="/">← 一覧</a>
+  <a class="icon-btn" href="/" aria-label="ダイジェスト一覧へ戻る" title="ダイジェスト一覧へ戻る">${icon("arrow-left")}</a>
   <h1>${escapeHtml(doc.title)}</h1>
   <span class="doc-meta">${meta}</span>
   ${doc.topics.length ? renderTopicToolbar(doc.topics) : ""}
 </div>
 <div class="panes">
   <nav class="topic-list" aria-label="話題">
-    ${doc.topics.map(renderRow).join("\n")}
+    ${doc.topics.toSorted(byTotal).map(renderRow).join("\n")}
     <p id="no-match" class="empty"${doc.topics.length ? " hidden" : ""}>${doc.topics.length ? "条件に合う話題がありません" : "話題がありません"}</p>
     ${renderItems(doc)}
   </nav>
@@ -565,7 +626,7 @@ ${hits
     const kindLabel = h.kind === "topic" ? "話題" : "項目";
     const anchor = h.topic_id !== null ? `#topic-${h.topic_id}` : "";
     return `<li class="hit">
-  <span class="hit-kind kind-${h.kind}">${kindLabel}</span>
+  <span class="hit-kind kind-${h.kind}" title="${kindLabel}">${icon(h.kind === "topic" ? "file-text" : "link")}<span class="sr-only">${kindLabel}</span></span>
   <div class="hit-body">
     <a href="/digest/${encodeURIComponent(h.document_id)}${anchor}">${escapeHtml(h.heading)}</a>
     <div class="hit-meta">${escapeHtml(feedLabel(h.feed))} · ${escapeHtml(h.document_title)}</div>

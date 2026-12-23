@@ -7,7 +7,8 @@ import { openDb } from "../src/db.ts";
 import { upsertDigest } from "../src/ingest.ts";
 import { digestInputSchema } from "../src/schema.ts";
 import { getDocument, search, setTopicTags } from "../src/store.ts";
-import { renderTopic } from "../src/web.ts";
+import { renderDetailPage, renderTopic } from "../src/web.ts";
+import { totalScore } from "../src/page.ts";
 import { page } from "./page.ts";
 
 const digest = (topic: unknown) => ({ feed: "f", title: "t", topics: [topic] });
@@ -58,7 +59,7 @@ test("a page renders its fields as text under the label of its category", () => 
   const input = { ...page({ category: "導入検討" }), next: ["run `x` <b>"], caution: ["careful"] };
   const { documentId } = upsertDigest(db, parse({ topic_key: "k", page: input }));
   const html = renderTopic(getDocument(db, documentId)!.topics[0]!);
-  expect(html).toContain("<h3>試し方</h3>");
+  expect(html).toMatch(/<h3>.*試し方<\/h3>/);
   expect(html).toContain("<li>run `x` &lt;b&gt;</li>");
   expect(html).toContain("careful");
 });
@@ -94,6 +95,47 @@ test("the author's tags and the person's stay apart across a republish and are b
     [search(db, "after"), search(db, "mine"), search(db, "before")].map((h) => h.length),
   ).toEqual([1, 1, 0]);
   const html = renderTopic(topic);
-  expect(html).toMatch(/class="tag by-ai"[^>]*>after</);
-  expect(html).toMatch(/class="tag by-me"[^>]*>mine</);
+  expect(html).toMatch(/class="tag by-ai".*?<\/svg>after</);
+  expect(html).toMatch(/class="tag by-me".*?<\/svg>mine</);
+});
+
+test("the total runs from 20 to 100 and weighs urgency and importance most", () => {
+  const all = (n: number) => ({
+    urgency: n,
+    importance: n,
+    relevance: n,
+    learning: n,
+    improvement: n,
+  });
+  expect([totalScore(all(1)), totalScore(all(5))]).toEqual([20, 100]);
+  expect(totalScore({ ...all(1), urgency: 5 })).toBe(44);
+  expect(totalScore({ ...all(1), learning: 5 })).toBe(28);
+});
+
+test("the list puts the highest total first", () => {
+  const db = openDb(":memory:");
+  const topicOf = (key: string, urgency: number, importance: number, relevance: number) => ({
+    topic_key: key,
+    page: page({
+      heading: key,
+      scores: { urgency, importance, relevance, learning: 1, improvement: 1 },
+    }),
+  });
+  const { documentId } = upsertDigest(
+    db,
+    digestInputSchema.parse({
+      feed: "f",
+      title: "t",
+      topics: [topicOf("low", 1, 1, 5), topicOf("tie", 4, 3, 1), topicOf("top", 3, 4, 5)],
+    }),
+  );
+  const html = renderDetailPage(getDocument(db, documentId)!, null);
+  const order = [...html.matchAll(/class="row"[\s\S]*?class="heading">.*?<\/span>/g)].map(
+    (m) => m[0].match(/(low|tie|top)<\/span>/)?.[1],
+  );
+  expect(order).toEqual(["top", "tie", "low"]);
+  expect(html).toContain('aria-label="緊急度 3、重要度 4、関連度 5、学び 1、改善 1"');
+  expect(errorsOf({ ...page(), scores: { ...page().scores, improvement: 6 } })).toEqual([
+    "topics.0.page.scores.improvement",
+  ]);
 });

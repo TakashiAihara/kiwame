@@ -103,13 +103,76 @@ h2 {
   background: var(--surface);
 }
 
-.theme-toggle {
-  margin-left: auto;
-  padding: 4px 12px;
-  border: 1px solid var(--control);
-  border-radius: 6px;
-  background: none;
+.icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: -3px;
+}
+.icon.fill {
+  fill: currentColor;
+}
+#left-count .icon,
+.tile-left .icon,
+.back .icon,
+.doc-items summary .icon {
+  margin-right: 5px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
   white-space: nowrap;
+}
+.icon-btn,
+.pick,
+.triage-btn {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--control);
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+.icon-btn .icon,
+.triage-btn .icon {
+  width: 18px;
+  height: 18px;
+}
+.pick {
+  width: 30px;
+  height: 30px;
+}
+#theme-toggle {
+  margin-left: auto;
+}
+:root[data-theme="dark"] .when-light,
+:root[data-theme="light"] .when-dark,
+[aria-pressed="true"] > .when-off,
+[aria-pressed="false"] > .when-on {
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .when-light {
+    display: none;
+  }
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .when-dark {
+    display: none;
+  }
 }
 
 ::placeholder {
@@ -252,14 +315,6 @@ progress::-moz-progress-bar {
   display: flex;
   gap: 6px;
 }
-.pager button,
-.inline-form button {
-  padding: 5px 12px;
-  border: 1px solid var(--control);
-  border-radius: 6px;
-  background: var(--surface);
-  white-space: nowrap;
-}
 .pager button:disabled {
   opacity: 0.4;
   cursor: default;
@@ -294,7 +349,6 @@ progress::-moz-progress-bar {
   margin: 0;
   font-size: 16px;
 }
-.crumb,
 .back {
   font-size: 13px;
   text-decoration: none;
@@ -327,9 +381,11 @@ progress::-moz-progress-bar {
   gap: 6px;
   flex-wrap: wrap;
 }
-.chip,
-.triage-btn,
-.steps button {
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
   padding: 3px 12px;
   border: 1px solid var(--control);
   border-radius: 999px;
@@ -337,16 +393,49 @@ progress::-moz-progress-bar {
   font-size: 13px;
   white-space: nowrap;
 }
+.chip[aria-pressed="true"] .cat {
+  color: inherit;
+}
+.chip:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+}
+.check input {
+  position: absolute;
+  opacity: 0;
+}
 .chip[aria-pressed="true"],
+.check:has(:checked),
+.pick.on,
 .triage-btn.on {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
 }
 .keys {
+  position: relative;
   margin-left: auto;
-  color: var(--muted);
-  font-size: 12px;
+}
+.keys summary {
+  list-style: none;
+}
+.keys summary::-webkit-details-marker,
+.more summary::-webkit-details-marker {
+  display: none;
+}
+.keys ul {
+  position: absolute;
+  top: 42px;
+  right: 0;
+  z-index: 10;
+  margin: 0;
+  padding: 10px 16px;
+  border: 1px solid var(--control);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 13px;
+  line-height: 2;
+  list-style: none;
+  white-space: nowrap;
 }
 kbd {
   display: inline-block;
@@ -370,10 +459,11 @@ kbd {
   border-right: 1px solid var(--border);
 }
 .row {
-  display: block;
-  padding: 8px 16px 9px;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 9px 14px;
   border-bottom: 1px solid var(--border);
-
   color: var(--text);
   text-decoration: none;
 }
@@ -386,12 +476,7 @@ kbd {
 .row:focus-visible {
   outline-offset: -2px;
 }
-.row-top {
-  display: flex;
-  justify-content: space-between;
-}
 .row .heading {
-  display: block;
   font-weight: 600;
   line-height: 1.45;
 }
@@ -401,6 +486,10 @@ kbd {
   font-weight: 400;
 }
 .mark {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  height: 20px;
   color: var(--star);
   font-size: 12px;
   font-weight: 600;
@@ -421,6 +510,64 @@ kbd {
 }
 .cat-none {
   color: var(--muted);
+}
+
+.row-side {
+  display: grid;
+  gap: 2px;
+  align-content: start;
+  justify-items: center;
+}
+.score {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.total {
+  color: var(--text);
+  font-size: 22px;
+  line-height: 1;
+}
+.sort {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sort select {
+  padding: 4px 6px;
+  font: inherit;
+  font-size: 13px;
+}
+.radar {
+  display: block;
+  width: 100%;
+  max-width: 340px;
+  margin: 0 auto;
+}
+.radar .ring {
+  fill: none;
+  stroke: var(--border);
+}
+.radar .area {
+  fill: var(--accent);
+  fill-opacity: 0.22;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.radar circle {
+  fill: var(--accent);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.radar text {
+  fill: var(--muted);
+  font-size: 12px;
+}
+.radar tspan {
+  fill: var(--text);
+  font-size: 14px;
+  font-weight: 700;
 }
 
 .reader {
@@ -461,8 +608,11 @@ kbd {
   background: var(--accent-soft);
   color: var(--accent);
 }
-.tag.by-me::before {
-  content: "自分: ";
+.tag .icon {
+  width: 13px;
+  height: 13px;
+  margin-right: 4px;
+  vertical-align: -2px;
 }
 
 .topic-grid {
@@ -480,12 +630,19 @@ kbd {
 .part h3,
 .more summary {
   margin: 0 0 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--muted);
   font-size: 13px;
   font-weight: 600;
 }
+.more[open] .turn {
+  transform: rotate(90deg);
+}
 .more summary {
   width: fit-content;
+  list-style: none;
   color: var(--accent);
   cursor: pointer;
 }
@@ -605,11 +762,9 @@ a.source:hover {
 .qa dt {
   font-weight: 600;
 }
-.qa.mine dt span::before {
-  content: "自分の質問";
-  margin-right: 6px;
+.qa.mine dt .icon:first-child {
+  margin-top: 3px;
   color: var(--accent);
-  font-size: 12px;
 }
 .qa dd {
   margin: 2px 0 0;
@@ -619,22 +774,9 @@ a.source:hover {
   color: var(--star);
 }
 
-.pick {
-  padding: 2px 12px;
-  border: 1px solid var(--control);
-  border-radius: 999px;
-  background: none;
-  font-size: 13px;
-  white-space: nowrap;
-}
-.pick.on {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
-}
 .dismiss {
-  width: 28px;
-  height: 26px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border: none;
   background: none;
@@ -668,9 +810,12 @@ a.source:hover {
   padding: 0;
   border: none;
   background: none;
-  font-size: 26px;
-  line-height: 1;
   color: var(--control);
+}
+.star .icon {
+  width: 24px;
+  height: 24px;
+  vertical-align: middle;
 }
 .star:hover,
 .star.on {
@@ -742,8 +887,6 @@ a.source:hover {
 }
 .hit-kind {
   flex-shrink: 0;
-  width: 32px;
-  margin-top: 2px;
   font-size: 12px;
   color: var(--muted);
 }
@@ -914,14 +1057,16 @@ a.source:hover {
   .topic-bar {
     padding: 8px 12px;
   }
-  .star {
+  .star,
+  .icon-btn,
+  .triage-btn,
+  .pick,
+  .dismiss {
     width: 40px;
     height: 40px;
   }
-  .chip,
-  .triage-btn,
-  .steps button {
-    padding: 7px 12px;
+  .chip {
+    min-height: 40px;
   }
   .note-forms {
     flex-basis: 100%;
