@@ -4,7 +4,7 @@ import faviconSvg from "../public/favicon.svg" with { type: "text" };
 import { icon, ICON_SPRITE, type IconName } from "./icons.ts";
 import { NEXT_LABEL, publishedOn, totalScore, type Page } from "./page.ts";
 import { TOPIC_SORTS, type TopicFilter, type TopicList, type TopicSort } from "./topic-list.ts";
-import type { ItemFilter, ItemList, SeenItem, SeenKind } from "./item-list.ts";
+import type { ItemFilter, ItemList, Mention, SeenItem, SeenKind } from "./item-list.ts";
 import type { RequestStatus } from "./page-requests.ts";
 import { linkKey, type SeenEntry } from "./seen.ts";
 import { viaLabel, viasOf, viaSite } from "./via.ts";
@@ -257,6 +257,7 @@ const ACTION = new Set(["対応方針", "試し方", "自分の環境での入�
 
 const PART_ICONS: Record<string, IconName> = {
   概要: "file-text",
+  出てきたもの: "eye",
   気になる点: "triangle-alert",
   記載した理由: "target",
   自分との関係: "user",
@@ -375,7 +376,23 @@ function markdownParts(t: TopicView): TopicParts {
 
 export type RepoFacts = { language?: string | undefined; stars?: number | undefined };
 
-export function renderTopic(t: TopicView, repos = new Map<string, RepoFacts>()): string {
+// What the seen entries know about a topic's sources.
+export type Related = { repos: Map<string, RepoFacts>; mentions: Mention[] };
+
+function renderMentions(mentions: Mention[]): string {
+  if (mentions.length === 0) return "";
+
+  const rows = mentions.map(({ kind, name, about }) => {
+    const { path, label, icon: mark } = SEEN_PAGES[kind];
+    return `<li><a href="${path}?name=${encodeURIComponent(name)}" title="${label}">${icon(mark)}${escapeHtml(name)}</a><span>${escapeHtml(about)}</span></li>`;
+  });
+  return `<section class="part mentions">${partTitle("出てきたもの")}<ul>${rows.join("\n")}</ul></section>`;
+}
+
+export function renderTopic(
+  t: TopicView,
+  { repos, mentions }: Related = { repos: new Map(), mentions: [] },
+): string {
   const parts = t.page ? pageParts(t.page) : markdownParts(t);
   return `<article class="topic" id="topic-${t.id}" tabindex="-1">
   <div class="topic-scroll">
@@ -394,6 +411,7 @@ export function renderTopic(t: TopicView, repos = new Map<string, RepoFacts>()):
         ${renderSuggestions(t.id, "task", t.suggestions)}
         ${parts.reason}
         ${renderSources(t, repos)}
+      ${renderMentions(mentions)}
       </div>
     </div>
   </div>
@@ -532,18 +550,23 @@ function renderFacts(entry: SeenEntry | null): string {
     case "article":
       return entry.published_on ? `<time title="公開日">${entry.published_on}</time>` : "";
     case "repo":
-      return repoFactsHtml(entry);
+      return repoFactsHtml(entry) + seenInHtml(entry.seen_in ?? []);
     case "tool":
     case "term":
-      return entry.seen_in
-        .map((url) => {
-          const host = hostOf(url).replace(/^www\./, "");
-          return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="見かけた記事 (${escapeHtml(host)})" aria-label="見かけた記事 (${escapeHtml(host)})">${siteIcon(hostOf(url))}</a>`;
-        })
-        .join("");
+      return seenInHtml(entry.seen_in);
     default:
       return "";
   }
+}
+
+function seenInHtml(urls: readonly string[]): string {
+  if (urls.length === 0) return "";
+  return `<span title="見かけた記事">${icon("newspaper")}${urls
+    .map((url) => {
+      const host = hostOf(url).replace(/^www\./, "");
+      return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="見かけた記事 (${escapeHtml(host)})" aria-label="見かけた記事 (${escapeHtml(host)})">${siteIcon(hostOf(url))}</a>`;
+    })
+    .join("")}</span>`;
 }
 
 export function renderPageRequest(

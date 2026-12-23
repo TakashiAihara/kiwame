@@ -1011,6 +1011,33 @@ a.source:hover {
   font-size: 18px;
   font-variant-numeric: tabular-nums;
 }
+.mentions ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mentions li {
+  display: grid;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.mentions a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+.mentions a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.mentions span {
+  color: var(--muted);
+}
 .seen-total {
   display: inline-flex;
   align-items: center;

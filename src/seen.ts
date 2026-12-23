@@ -20,6 +20,8 @@ const repo = z.strictObject({
   about: line,
   language: z.string().min(1).optional(),
   stars: z.int().min(0).optional(),
+  // The articles that mention it; none when found on GitHub itself.
+  seen_in: z.array(url).optional(),
 });
 
 const tool = z.strictObject({

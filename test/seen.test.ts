@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { createApi, type ApiEnv } from "../src/api.ts";
 import { openDb } from "../src/db.ts";
 import { upsertDigest } from "../src/ingest.ts";
-import { listItems, repoFacts, type SeenKind } from "../src/item-list.ts";
+import { listItems, mentionedIn, repoFacts, type SeenKind } from "../src/item-list.ts";
 import { openPageRequests, pagesByLink, requestStatuses } from "../src/page-requests.ts";
 import { digestInputSchema } from "../src/schema.ts";
 import { linkKey } from "../src/seen.ts";
@@ -58,7 +58,9 @@ test("each kind takes its own fields and no other's", () => {
   ).toBeUndefined();
   expect(issues({ articles: [{ via, title: "t", about: "a" }] })).toEqual(["seen.articles.0.url"]);
   expect(issues({ repos: [repo("name")] })).toEqual(["seen.repos.0.name"]);
-  expect(issues({ repos: [repo("o/n", { seen_in: [URL_A] })] })).toEqual(["seen.repos.0"]);
+  expect(issues({ repos: [repo("o/n", { published_on: "2026-12-21" })] })).toEqual([
+    "seen.repos.0",
+  ]);
   expect(issues({ tools: [{ ...tool, stars: 1 }] })).toEqual(["seen.tools.0"]);
   expect(issues({ terms: [{ ...tool, seen_in: [] }] })).toEqual(["seen.terms.0.seen_in.0"]);
   expect(issues({ terms: [{ ...tool, url: URL_A }] })).toEqual(["seen.terms.0"]);
@@ -109,7 +111,9 @@ test("a page about an entry replaces its button, and shows what is known of the 
 
   const facts = repoFacts(db, source.url);
   expect(facts).toMatchObject({ language: "Go", stars: 20 });
-  expect(renderTopic(topic, new Map([[source.url, facts!]]))).toContain("<span>Go</span>");
+  expect(renderTopic(topic, { repos: new Map([[source.url, facts!]]), mentions: [] })).toContain(
+    "<span>Go</span>",
+  );
   expect(repoFacts(db, "https://github.com/o/other")).toBeNull();
 });
 
@@ -144,6 +148,34 @@ test("asking puts an entry on the list until its page exists or the request is t
     topics: [{ topic_key: "k", page: page({ sources: [{ via: ["x"], title: "s", url: URL_A }] }) }],
   });
   expect(await open()).toEqual([]);
+});
+
+test("a topic lists what its sources mention, each once and leading to its own entry", () => {
+  const { db, register } = setup();
+  const URL_B = "https://b.example.com/post";
+  const named = (name: string, about: string, seen_in: string[]) => ({ via, name, about, seen_in });
+  register("2026-12-20", { seen: { terms: [named("word", "old", [URL_A])] } });
+  const id = register("2026-12-21", {
+    topics: [{ topic_key: "k", page: page({ sources: [{ via: ["x"], title: "s", url: URL_A }] }) }],
+    seen: {
+      terms: [named("Word", "new", [URL_B, URL_A])],
+      tools: [named("A & B", "<b>", [URL_A]), named("elsewhere", "no", [URL_B])],
+      repos: [repo("o/n", { seen_in: [URL_A] }), repo("o/found-on-github")],
+    },
+  });
+  const mentions = mentionedIn(db, [URL_A]);
+  expect(mentions).toEqual([
+    { kind: "repo", name: "o/n", about: "does it" },
+    { kind: "tool", name: "A & B", about: "<b>" },
+    { kind: "term", name: "Word", about: "new" },
+  ]);
+  const html = renderTopic(getDocument(db, id)!.topics[0]!, { repos: new Map(), mentions });
+  expect(html).toContain('href="/tools?name=A%20%26%20B"');
+  expect(html).toContain("&lt;b&gt;");
+  expect(renderTopic(getDocument(db, id)!.topics[0]!)).not.toContain("出てきたもの");
+
+  const one = listItems(db, { kind: "term", name: "WORD", limit: 9, offset: 0 });
+  expect([one.total, one.items[0]?.description, one.items[0]?.days]).toEqual([1, "new", 2]);
 });
 
 test("the button says whether a page was asked for, and pressing it again takes that back", () => {

@@ -29,6 +29,8 @@ export type ItemFilter = {
   // Registration dates, both inclusive.
   from?: string | undefined;
   to?: string | undefined;
+  // One thing by its name, whatever the case.
+  name?: string | undefined;
   limit: number;
   offset: number;
 };
@@ -73,6 +75,10 @@ export function listItems(db: Database, filter: ItemFilter): ItemList {
     scope.push(`${DAY} <= ?`);
     params.push(filter.to);
   }
+  if (filter.name) {
+    scope.push("lower(i.name) = lower(?)");
+    params.push(filter.name);
+  }
   const from = `FROM items i JOIN documents d ON d.id = i.document_id WHERE ${scope.join(" AND ")}`;
   const same = SAME[filter.kind];
 
@@ -115,6 +121,22 @@ export function listItems(db: Database, filter: ItemFilter): ItemList {
     hasMore: rows.length > before + filter.limit,
     total,
   };
+}
+
+export type Mention = { kind: "repo" | "tool" | "term"; name: string; about: string };
+
+// What the given articles mention, repositories first and terms last.
+export function mentionedIn(db: Database, urls: string[]): Mention[] {
+  return db
+    .query<Mention & { last: number }, [string]>(
+      `SELECT i.kind, i.name, i.description AS about, MAX(i.id) AS last
+       FROM items i, json_each(i.entry, '$.seen_in') a
+       WHERE i.kind IN ('repo', 'tool', 'term') AND a.value IN (SELECT value FROM json_each(?))
+       GROUP BY i.kind, lower(i.name)
+       ORDER BY i.kind = 'term', i.kind = 'tool', last`,
+    )
+    .all(JSON.stringify(urls))
+    .map(({ kind, name, about }) => ({ kind, name, about }));
 }
 
 // What was last recorded about a repository, for the pages written about it.
