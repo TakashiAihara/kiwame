@@ -1026,16 +1026,52 @@ a.source:hover {
 }
 .seen {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 130px;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 150px 130px 36px;
+  align-items: start;
   gap: 2px 20px;
   padding: 6px 0;
   border-bottom: 1px solid var(--border);
   font-size: 14px;
   overflow-wrap: anywhere;
 }
-.seen-via {
+.seen-via,
+.seen-facts {
   color: var(--muted);
   font-size: 12px;
+}
+.seen-via {
+  display: grid;
+}
+.seen-facts {
+  display: flex;
+  align-items: center;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+}
+.seen-facts span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.promote {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.promote:hover,
+.promote.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.promote.has-page {
+  color: var(--accent);
 }
 @media (max-width: 720px) {
   .site-nav a {
@@ -1051,6 +1087,17 @@ a.source:hover {
     clip-path: inset(50%);
   }
   .seen {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 40px;
+  }
+  .seen > * {
+    grid-column: 1;
+  }
+  .seen > .seen-page {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+  }
+  .promote {
+    width: 40px;
+    height: 40px;
   }
 }

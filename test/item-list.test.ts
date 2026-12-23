@@ -6,6 +6,8 @@ import { digestInputSchema } from "../src/schema.ts";
 import { listVias } from "../src/topic-list.ts";
 import { renderItemsPage } from "../src/web.ts";
 
+const NO_PAGES = { vias: [], pages: new Map(), requests: new Map() };
+
 function setup() {
   const db = openDb(":memory:");
   const register = (feed: string, end: string, ...items: object[]) =>
@@ -33,7 +35,19 @@ function setup() {
     { name: "repo", kind: "repo" },
     { name: "term", kind: "other" },
   );
-  register("daily-picks", "2026-12-10", { name: "both", kind: "post", via: ["x", "zenn"] });
+  upsertDigest(
+    db,
+    digestInputSchema.parse({
+      feed: "daily-picks",
+      title: "t",
+      source: "outline-import",
+      period: { end: "2026-12-10" },
+      topics: [],
+      seen: {
+        articles: [{ via: ["x", "zenn"], title: "both", url: "https://b.example.com", about: "a" }],
+      },
+    }),
+  );
   const list = (filter: Partial<ItemFilter> = {}) =>
     listItems(db, { sections: [], limit: 20, offset: 0, ...filter });
   const names = (filter: Partial<ItemFilter> = {}) => list(filter).items.map((i) => i.name);
@@ -65,7 +79,7 @@ test("the next page goes on under the heading it stopped in", () => {
   const { list } = setup();
   const html = (offset: number, limit: number) => {
     const filter: ItemFilter = { sections: [], limit, offset, via: "hatebu" };
-    return renderItemsPage({ filter, list: list(filter), vias: [] });
+    return renderItemsPage({ filter, list: list(filter), ...NO_PAGES });
   };
   expect(html(0, 1)).toContain("offset=1&amp;via=hatebu");
   expect(html(0, 3).match(/class="seen-day"/g)).toHaveLength(1);
@@ -78,7 +92,7 @@ test("the next page goes on under the heading it stopped in", () => {
 test("a description gets its spaces, and a name without a link is plain text", () => {
   const { list } = setup();
   const filter: ItemFilter = { sections: ["ツール・サービス"], limit: 9, offset: 0 };
-  const html = renderItemsPage({ filter, list: list(filter), vias: [] });
+  const html = renderItemsPage({ filter, list: list(filter), ...NO_PAGES });
   expect(html).toContain("<b>tool</b>");
   expect(html).toContain("GitHub の道具");
 });

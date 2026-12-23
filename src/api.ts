@@ -7,11 +7,13 @@ import {
   tagsPutSchema,
   settingsPutSchema,
   coverageRangeSchema,
+  pageRequestSchema,
   suggestionFilterSchema,
   questionInputSchema,
   suggestionResultSchema,
 } from "./schema.ts";
 import { coverage } from "./coverage.ts";
+import { openPageRequests, setPageRequest } from "./page-requests.ts";
 import { todayInJapan } from "./db.ts";
 import { upsertDigest } from "./ingest.ts";
 import {
@@ -33,7 +35,7 @@ import {
   setSuggestionResult,
   topicSuggestions,
 } from "./store.ts";
-import { renderSearchResults, renderSuggestions, renderTriage } from "./web.ts";
+import { renderPageRequest, renderSearchResults, renderSuggestions, renderTriage } from "./web.ts";
 
 export type ApiEnv = { Variables: { db: Database } };
 
@@ -216,6 +218,22 @@ export function createApi(): Hono<ApiEnv> {
     const suggestions = topicSuggestions(db, topicId) ?? [];
     if (wantsHtml(c)) return c.html(renderSuggestions(topicId, "question", suggestions));
     return c.json({ suggestions }, 201);
+  });
+
+  api.get("/page-requests", (c) => c.json({ requests: openPageRequests(dbOf(c), todayInJapan()) }));
+
+  api.post("/page-requests", async (c) => {
+    const parsed = pageRequestSchema.safeParse(await readBody(c));
+    if (!parsed.success) {
+      return c.json({ error: "invalid page request", issues: parsed.error.issues }, 400);
+    }
+    const { url, title, item = 0 } = parsed.data;
+    const status = parsed.data.status || null;
+    setPageRequest(dbOf(c), { url, title, status });
+    if (wantsHtml(c)) {
+      return c.html(renderPageRequest({ id: item, url, title }, status ?? undefined));
+    }
+    return c.json({ url, status });
   });
 
   api.get("/coverage", (c) => {

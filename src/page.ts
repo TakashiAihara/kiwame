@@ -12,7 +12,7 @@ const text = (max: number) =>
     .transform(spaceWords);
 
 // One sentence on one line, so headings and bullet lists cannot get in.
-const line = z
+export const line = z
   .string()
   .regex(/^[^\r\n]*$/, "must be a single line")
   .pipe(text(100));

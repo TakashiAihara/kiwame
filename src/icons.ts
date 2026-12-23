@@ -1,3 +1,4 @@
+import filePlusSvg from "lucide-static/icons/file-plus.svg" with { type: "text" };
 import bookOpenSvg from "lucide-static/icons/book-open.svg" with { type: "text" };
 import gitForkSvg from "lucide-static/icons/git-fork.svg" with { type: "text" };
 import wrenchSvg from "lucide-static/icons/wrench.svg" with { type: "text" };
@@ -39,6 +40,7 @@ import userSvg from "lucide-static/icons/user.svg" with { type: "text" };
 import xSvg from "lucide-static/icons/x.svg" with { type: "text" };
 
 const ICONS = {
+  "file-plus": filePlusSvg,
   "book-open": bookOpenSvg,
   "git-fork": gitForkSvg,
   wrench: wrenchSvg,

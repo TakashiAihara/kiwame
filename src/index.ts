@@ -5,7 +5,8 @@ import { loadConfig, type Config } from "./config.ts";
 import { nowIso, openDb } from "./db.ts";
 import { createApi, type ApiEnv } from "./api.ts";
 import { getTopics, search } from "./store.ts";
-import { listItems, type ItemFilter } from "./item-list.ts";
+import { listItems, repoFacts, type ItemFilter } from "./item-list.ts";
+import { pagesByLink, requestStatuses } from "./page-requests.ts";
 import { isTopicSort, listTopics, listVias, type TopicFilter } from "./topic-list.ts";
 import {
   renderItemsPage,
@@ -13,6 +14,7 @@ import {
   renderTopic,
   renderTopicsPage,
   HEAD_COMMON,
+  type RepoFacts,
 } from "./web.ts";
 import { escapeHtml } from "./html.ts";
 import { favicon } from "./favicon.ts";
@@ -149,7 +151,15 @@ app.get("/items", (c) => {
     sections: c.req.queries("section") ?? [],
     limit: ITEMS_PER_PAGE,
   };
-  return c.html(renderItemsPage({ filter, list: listItems(db, filter), vias: listVias(db) }));
+  return c.html(
+    renderItemsPage({
+      filter,
+      list: listItems(db, filter),
+      vias: listVias(db),
+      pages: pagesByLink(db),
+      requests: requestStatuses(db),
+    }),
+  );
 });
 
 // Addresses from when topics were grouped by digest; the browser keeps #topic-<id>.
@@ -158,7 +168,13 @@ app.get("/digest/:id", (c) => c.redirect("/"));
 // The reader pane's content; the list pages link to it by #topic-<id>.
 app.get("/topics/:id", (c) => {
   const [topic] = getTopics(db, [Number(c.req.param("id"))]);
-  return topic ? c.html(renderTopic(topic)) : c.notFound();
+  if (!topic) return c.notFound();
+  const repos = new Map<string, RepoFacts>();
+  for (const { url } of topic.sources) {
+    const facts = url && repoFacts(db, url);
+    if (facts) repos.set(url, facts);
+  }
+  return c.html(renderTopic(topic, repos));
 });
 
 app.get("/search", (c) => {

@@ -195,6 +195,27 @@ program
   });
 
 program
+  .command("page-requests")
+  .description("List what still needs a page: asked for, or seen on several days")
+  .action(async (_o: unknown, cmd: Command) => {
+    printJson((await apiFetch<{ requests: unknown[] }>(opts(cmd), "/page-requests")).requests);
+  });
+
+program
+  .command("decline-page")
+  .description("Record that something needs no page, so that it is not listed again")
+  .argument("<url>", "its address")
+  .argument("<title>", "its name")
+  .action(async (url: string, title: string, _o: unknown, cmd: Command) => {
+    printJson(
+      await apiFetch(opts(cmd), "/page-requests", {
+        method: "POST",
+        body: { url, title, status: "declined" },
+      }),
+    );
+  });
+
+program
   .command("coverage")
   .description("Show which places were researched on which days")
   .requiredOption("--from <date>", "first day (YYYY-MM-DD)")

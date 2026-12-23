@@ -1,0 +1,163 @@
+import { expect, test } from "bun:test";
+import { Hono } from "hono";
+import { createApi, type ApiEnv } from "../src/api.ts";
+import { openDb } from "../src/db.ts";
+import { upsertDigest } from "../src/ingest.ts";
+import { listItems, repoFacts } from "../src/item-list.ts";
+import { openPageRequests, pagesByLink, requestStatuses } from "../src/page-requests.ts";
+import { digestInputSchema } from "../src/schema.ts";
+import { linkKey } from "../src/seen.ts";
+import { getDocument } from "../src/store.ts";
+import { renderItemsPage, renderTopic } from "../src/web.ts";
+import { page } from "./page.ts";
+
+const via = ["x"];
+const URL_A = "https://a.example.com/post";
+const repo = (name: string, more: object = {}) => ({ via, name, about: "does it", ...more });
+const digest = (day: string, value: object) =>
+  digestInputSchema.safeParse({
+    feed: "daily-picks",
+    title: day,
+    source: "outline-import",
+    period: { start: day, end: day },
+    topics: [],
+    ...value,
+  });
+
+function setup() {
+  const db = openDb(":memory:");
+  const register = (day: string, value: object) => {
+    const parsed = digest(day, value);
+    if (!parsed.success) throw parsed.error;
+    return upsertDigest(db, parsed.data).documentId;
+  };
+  const html = () => {
+    const filter = { sections: [], limit: 50, offset: 0 };
+    return renderItemsPage({
+      filter,
+      list: listItems(db, filter),
+      vias: [],
+      pages: pagesByLink(db),
+      requests: requestStatuses(db),
+    });
+  };
+  return { db, register, html };
+}
+
+test("each kind takes its own fields and no other's", () => {
+  const issues = (seen: object) =>
+    digest("2026-12-22", { seen }).error?.issues.map((i) => i.path.join("."));
+  const tool = { via, name: "t", about: "a", seen_in: [URL_A] };
+  expect(
+    issues({
+      articles: [{ via, title: "t", url: URL_A, about: "a", published_on: "2026-12-21" }],
+      repos: [repo("owner/name", { language: "Rust", stars: 0 })],
+      tools: [tool, { ...tool, url: "https://t.example.com" }],
+      terms: [tool],
+    }),
+  ).toBeUndefined();
+  expect(issues({ articles: [{ via, title: "t", about: "a" }] })).toEqual(["seen.articles.0.url"]);
+  expect(issues({ repos: [repo("name")] })).toEqual(["seen.repos.0.name"]);
+  expect(issues({ repos: [repo("o/n", { seen_in: [URL_A] })] })).toEqual(["seen.repos.0"]);
+  expect(issues({ tools: [{ ...tool, stars: 1 }] })).toEqual(["seen.tools.0"]);
+  expect(issues({ terms: [{ ...tool, seen_in: [] }] })).toEqual(["seen.terms.0.seen_in.0"]);
+  expect(issues({ terms: [{ ...tool, url: URL_A }] })).toEqual(["seen.terms.0"]);
+});
+
+test("a row shows the fields of its kind", () => {
+  const { register, html } = setup();
+  register("2026-12-22", {
+    seen: {
+      articles: [{ via, title: "art", url: URL_A, about: "a", published_on: "2026-12-21" }],
+      repos: [repo("owner/name", { language: "Rust", stars: 12345 })],
+      terms: [{ via, name: "word", about: "a", seen_in: [URL_A] }],
+    },
+  });
+  const rows = html().match(/<li class="seen">.*<\/li>/g) ?? [];
+  expect(rows).toHaveLength(3);
+  expect(rows[0]).toContain(`<a href="${URL_A}"`);
+  expect(rows[0]).not.toContain("promote");
+  expect(rows[1]).toContain('href="https://github.com/owner/name"');
+  expect(rows[1]).toContain("<span>Rust</span>");
+  expect(rows[1]).toContain("12,345");
+  expect(rows[2]).toContain("2026-12-21");
+});
+
+test("links to the same thing share a key", () => {
+  const same = (a: string, b: string) => linkKey(a) === linkKey(b);
+  expect(same("https://github.com/Owner/Name", "https://github.com/owner/name/tree/main#x")).toBe(
+    true,
+  );
+  expect(same("https://github.com/o/n.git", "https://github.com/o/n")).toBe(true);
+  expect(same("https://www.a.com/p/?utm_source=x", "http://a.com/p")).toBe(true);
+  expect(same("https://a.com/p?id=1", "https://a.com/p?id=2")).toBe(false);
+  expect(same("https://github.com/o", "https://github.com/o/n")).toBe(false);
+});
+
+test("a page about an entry replaces its button, and shows what is known of the repository", () => {
+  const { db, register, html } = setup();
+  register("2026-12-21", { seen: { repos: [repo("o/n", { language: "Go", stars: 10 })] } });
+  expect(html()).toContain("ページにする");
+
+  const source = { via: ["x"], title: "s", url: "https://github.com/O/n#readme" } as const;
+  const id = register("2026-12-22", {
+    topics: [{ topic_key: "k", page: page({ sources: [source as never] }) }],
+    seen: { repos: [repo("o/n", { language: "Go", stars: 20 })] },
+  });
+  const topic = getDocument(db, id)!.topics[0]!;
+  expect(html()).toContain(`href="/#topic-${topic.id}"`);
+  expect(html()).not.toContain("ページにする");
+
+  const facts = repoFacts(db, source.url);
+  expect(facts).toMatchObject({ language: "Go", stars: 20 });
+  expect(renderTopic(topic, new Map([[source.url, facts!]]))).toContain("<span>Go</span>");
+  expect(repoFacts(db, "https://github.com/o/other")).toBeNull();
+});
+
+test("asking puts an entry on the list until its page exists or the request is taken back", async () => {
+  const { db, register } = setup();
+  const app = new Hono<ApiEnv>();
+  app.use("*", async (c, next) => {
+    c.set("db", db);
+    await next();
+  });
+  app.route("/", createApi());
+  const post = (body: object) =>
+    app.request("/page-requests", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const open = async () =>
+    ((await (await app.request("/page-requests")).json()) as { requests: object[] }).requests;
+
+  expect((await post({ url: "javascript:1", title: "t" })).status).toBe(400);
+  await post({ url: URL_A, title: "t" });
+  expect(await open()).toEqual([{ url: URL_A, title: "t", reason: "asked" }]);
+  await post({ url: URL_A, title: "t", status: "" });
+  expect(await open()).toEqual([]);
+  await post({ url: URL_A, title: "t" });
+  register("2026-12-22", {
+    topics: [{ topic_key: "k", page: page({ sources: [{ via: ["x"], title: "s", url: URL_A }] }) }],
+  });
+  expect(await open()).toEqual([]);
+});
+
+test("a repository seen on three days in two weeks is listed until declined", () => {
+  const { db, register } = setup();
+  const days = ["2026-12-08", "2026-12-15", "2026-12-20"];
+  for (const day of days) register(day, { seen: { repos: [repo("o/often")] } });
+  for (const day of days.slice(1)) register(`${day}`, { seen: { repos: [repo("o/twice")] } });
+  register("2026-12-08", { seen: { repos: [repo("o/often"), repo("o/twice")] } });
+  register("2026-12-15", { seen: { repos: [repo("o/often"), repo("o/twice")] } });
+  register("2026-12-20", { seen: { repos: [repo("o/often")] } });
+
+  const titles = (today: string) => openPageRequests(db, today).map((r) => [r.title, r.reason]);
+  expect(titles("2026-12-21")).toEqual([["o/often", "recurring"]]);
+  expect(titles("2026-12-22")).toEqual([]);
+
+  db.exec(
+    "INSERT INTO page_requests VALUES ('github.com/o/often', 'https://github.com/o/often', 'o/often', 'declined', '')",
+  );
+  expect(titles("2026-12-21")).toEqual([]);
+});

@@ -57,6 +57,14 @@ CREATE TABLE IF NOT EXISTS items (
 );
 CREATE INDEX IF NOT EXISTS idx_items_document ON items(document_id, position);
 
+CREATE TABLE IF NOT EXISTS page_requests (
+  link TEXT PRIMARY KEY,
+  url TEXT NOT NULL,
+  title TEXT NOT NULL,
+  status TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS triage (
   topic_id INTEGER PRIMARY KEY REFERENCES topics(id) ON DELETE CASCADE,
   interest INTEGER CHECK (interest BETWEEN 1 AND 5),
@@ -121,6 +129,7 @@ export function openDb(path: string): Database {
   addColumn(db, "topics", "page TEXT");
   addColumn(db, "documents", "fetched TEXT");
   addColumn(db, "items", "via TEXT");
+  addColumn(db, "items", "entry TEXT");
   return db;
 }
 

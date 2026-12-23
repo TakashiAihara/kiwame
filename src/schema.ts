@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { pageSchema, slug } from "./page.ts";
+import { seenSchema } from "./seen.ts";
 import { spaceWords } from "./spacing.ts";
 
 export const KIND_VALUES = ["post", "article", "repo", "tool", "other"] as const;
@@ -95,8 +96,6 @@ export const itemInputSchema = z.strictObject({
   description: z.string().transform(spaceWords).nullable().optional(),
   kind: kindSchema.optional(),
   section: z.string().optional(),
-  // Where it was found; without it the feed of the digest tells.
-  via: z.tuple([slug], slug).optional(),
 });
 export type ItemInput = z.infer<typeof itemInputSchema>;
 
@@ -115,6 +114,8 @@ export const digestInputSchema = z
     fetched: z.array(z.strictObject({ via: slug, count: z.int().min(0) })).optional(),
     // Required: topics left out are removed from a digest registered before.
     topics: z.array(topicInputSchema),
+    seen: seenSchema.optional(),
+    // The older form of `seen`, still sent by publish-md and import-outline.
     items: z.array(itemInputSchema).default([]),
   })
   .refine((d) => !d.fetched || (d.period?.start && d.period.end), {
@@ -135,6 +136,15 @@ export const coverageRangeSchema = z
     (r) => Date.parse(r.to) - Date.parse(r.from) < 366 * 24 * 60 * 60 * 1000,
     "at most 366 days",
   );
+
+export const pageRequestSchema = z.strictObject({
+  url: z.url({ protocol: /^https?$/ }),
+  title: z.string().trim().min(1),
+  // Empty takes the request back.
+  status: z.enum(["asked", "declined", ""]).default("asked"),
+  // The row whose button was pressed, to answer with its button.
+  item: z.coerce.number().int().optional(),
+});
 
 export const triagePatchSchema = z.object({
   interest: z.number().int().min(1).max(5).nullable().optional(),

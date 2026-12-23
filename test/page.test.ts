@@ -104,7 +104,13 @@ test("text and links from feeds cannot become markup or scripts", () => {
     renderTopic(getDocument(db, documentId)!.topics[0]!),
     topicsPage,
     renderSearchResults(search(db, "onerror")),
-    renderItemsPage({ filter: itemsFilter, list: listItems(db, itemsFilter), vias: [] }),
+    renderItemsPage({
+      filter: itemsFilter,
+      list: listItems(db, itemsFilter),
+      vias: [],
+      pages: new Map(),
+      requests: new Map(),
+    }),
   ];
   for (const html of pages) {
     expect(html).toContain("&lt;img");

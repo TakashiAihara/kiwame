@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Database } from "bun:sqlite";
 import { nowIso } from "./db.ts";
 import type { DigestInput, TopicInput, ItemInput } from "./schema.ts";
+import { entryUrl, seenEntries } from "./seen.ts";
 
 export type UpsertResult = {
   documentId: string;
@@ -196,8 +197,8 @@ export function upsertDigest(db: Database, input: DigestInput): UpsertResult {
 
     db.query("DELETE FROM items WHERE document_id = ?").run(documentId);
     const insertItem = db.query(
-      `INSERT INTO items (document_id, name, url, description, kind, section, via, position)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO items (document_id, name, url, description, kind, section, via, entry, position)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     input.items.forEach((item: ItemInput, position: number) => {
       insertItem.run(
@@ -207,8 +208,23 @@ export function upsertDigest(db: Database, input: DigestInput): UpsertResult {
         item.description ?? null,
         item.kind ?? null,
         item.section ?? null,
-        item.via ? JSON.stringify(item.via) : null,
+        null,
+        null,
         position,
+      );
+    });
+    const entries = input.seen ? seenEntries(input.seen) : [];
+    entries.forEach((entry, i) => {
+      insertItem.run(
+        documentId,
+        entry.kind === "article" ? entry.title : entry.name,
+        entryUrl(entry),
+        entry.about,
+        entry.kind,
+        null,
+        JSON.stringify(entry.via),
+        JSON.stringify(entry),
+        input.items.length + i,
       );
     });
 
@@ -217,7 +233,7 @@ export function upsertDigest(db: Database, input: DigestInput): UpsertResult {
       created,
       topicsUpserted,
       topicsRemoved,
-      itemsUpserted: input.items.length,
+      itemsUpserted: input.items.length + entries.length,
     };
   })();
 }

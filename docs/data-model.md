@@ -14,6 +14,7 @@ SQLite (bun:sqlite)。実装時に確定するが、境界になる構造はこ�
 | period_label              | TEXT      | 期間の表示名 (例: 2026-12-08 〜 2026-12-14)                                        |
 | period_start / period_end | TEXT      | ISO date                                                                           |
 | source                    | TEXT      | `cli` / `outline-import`                                                           |
+| fetched                   | TEXT NULL | JSON。出典ごとの取得件数。`coverage` が読む                                        |
 | outline_doc_id            | TEXT NULL | 移行元の Outline 文書 id (追跡用、移行後も残してよい)                              |
 | generated_at              | TEXT      | 生成日時                                                                           |
 | created_at                | TEXT      | 登録日時                                                                           |
@@ -34,15 +35,29 @@ SQLite (bun:sqlite)。実装時に確定するが、境界になる構造はこ�
 
 ### items — 「見かけたもの」側の全件
 
-| カラム      | 型                  | 備考                          |
-| ----------- | ------------------- | ----------------------------- |
-| id          | INTEGER PK          |                               |
-| document_id | TEXT FK → documents |                               |
-| name        | TEXT                | 名前                          |
-| url         | TEXT                |                               |
-| description | TEXT                |                               |
-| kind        | TEXT                | tool / article / repo / other |
-| position    | INTEGER             |                               |
+| カラム      | 型                  | 備考                                                       |
+| ----------- | ------------------- | ---------------------------------------------------------- |
+| id          | INTEGER PK          |                                                            |
+| document_id | TEXT FK → documents |                                                            |
+| name        | TEXT                | 名前                                                       |
+| url         | TEXT                |                                                            |
+| description | TEXT                | ひとこと                                                   |
+| kind        | TEXT                | article / repo / tool / term。古い形は post / other もある |
+| section     | TEXT NULL           | 古い形だけが持つ区分                                       |
+| via         | TEXT NULL           | JSON。見つけた場所の配列。NULL なら文書の feed から決まる  |
+| entry       | TEXT NULL           | JSON。種類ごとの型 (`src/seen.ts`)。古い形は NULL          |
+| position    | INTEGER             |                                                            |
+
+### page_requests — ページにしてほしいもの
+
+| カラム      | 型      | 備考                                                       |
+| ----------- | ------- | ---------------------------------------------------------- |
+| link        | TEXT PK | URL を 1 つの綴りに寄せたもの (`linkKey`)                  |
+| url / title | TEXT    |                                                            |
+| status      | TEXT    | `asked` = ユーザーが頼んだ / `declined` = 調べて不要とした |
+| updated_at  | TEXT    |                                                            |
+
+「ページができた」は持たない。`topic_sources` に同じ URL があるかで毎回決める。
 
 ### triage — 仕分け (話題ごと)
 
@@ -98,6 +113,6 @@ SQLite (bun:sqlite)。実装時に確定するが、境界になる構造はこ�
 ## 設計メモ
 
 - triage は topic と 1:1 (topic_id が PK)。評価は interest の数値 1 つで、「良い / 要らない」はその両端として扱う。verdict の 4 区分は持たない
-- 重要度は関心度に統合済み。別軸が要ると分かったら meta 的な拡張で足す
+- AI が付ける 5 要素のスコアは `page.scores` に持つ。ユーザーの関心度 (triage.interest) とは別の軸
 - suggestions は kind でタスク候補と Question を区別し、Question/Answer は 1 行の組で持つ (answer が NULL = 未調査)
 - 移行で引き継ぐ既存チェック状態は、Outline の `- [x]` を対応する verdict に写して初期 triage にする (未チェックは NULL のまま)

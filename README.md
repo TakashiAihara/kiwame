@@ -47,6 +47,10 @@ kiwame publish digest.json          # ingest format JSON を登録
 kiwame publish-md doc.md --feed <feed> --title "<題>" [--seen seen.md]  # パイプライン markdown から登録 (cursor.<feed> も更新)
 kiwame export triage --since 2026-12-01
 kiwame export digest --id <id>
+kiwame coverage --from 2026-12-01 --to 2026-12-22 --missing  # まだ調べていない日と出典
+kiwame page-requests                 # ページが要るもの
+kiwame suggestions --unanswered      # 答えを待っている質問
+kiwame result <id> --answer "<答え>"
 kiwame settings get / set <key> <json>
 kiwame import-outline --dry-run      # 移行計画の確認 (投稿しない)
 kiwame import-outline                # Outline → kiwame へ一括登録

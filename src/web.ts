@@ -5,6 +5,8 @@ import { icon, ICON_SPRITE, type IconName } from "./icons.ts";
 import { NEXT_LABEL, publishedOn, totalScore, type Page } from "./page.ts";
 import { TOPIC_SORTS, type TopicFilter, type TopicList, type TopicSort } from "./topic-list.ts";
 import type { ItemFilter, ItemList, SeenItem } from "./item-list.ts";
+import type { RequestStatus } from "./page-requests.ts";
+import { linkKey, type SeenEntry } from "./seen.ts";
 import { viaLabel, viasOf, viaSite } from "./via.ts";
 import { renderRadar } from "./radar.ts";
 import type { DocumentDetail, SearchHit, SuggestionRow, TopicDetail } from "./store.ts";
@@ -75,7 +77,7 @@ function hostOf(url: string): string {
   return URL.canParse(url) ? new URL(url).hostname : "";
 }
 
-function renderSources({ sources, page }: TopicView): string {
+function renderSources({ sources, page }: TopicView, repos: Map<string, RepoFacts>): string {
   if (sources.length === 0) return "";
   const dates = new Map<string | null, string | undefined>(
     page?.sources.map((s) => [s.url, s.published_on]),
@@ -87,8 +89,10 @@ function renderSources({ sources, page }: TopicView): string {
       const host = url
         ? `<span class="source-host">${siteIcon(hostOf(url))}${escapeHtml([hostOf(url).replace(/^www\./, ""), dates.get(s.url)].filter(Boolean).join(" · "))}</span>`
         : "";
+      const facts = url ? repos.get(url) : undefined;
+      const repo = facts ? `<span class="seen-facts">${repoFactsHtml(facts)}</span>` : "";
       return url
-        ? `<a class="source" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><span>${label}</span>${host}</a>`
+        ? `<a class="source" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><span>${label}</span>${host}${repo}</a>`
         : `<div class="source"><span>${label}</span></div>`;
     })
     .join("\n");
@@ -367,7 +371,9 @@ function markdownParts(t: TopicView): TopicParts {
   };
 }
 
-export function renderTopic(t: TopicView): string {
+export type RepoFacts = { language?: string | undefined; stars?: number | undefined };
+
+export function renderTopic(t: TopicView, repos = new Map<string, RepoFacts>()): string {
   const parts = t.page ? pageParts(t.page) : markdownParts(t);
   return `<article class="topic" id="topic-${t.id}" tabindex="-1">
   <div class="topic-scroll">
@@ -385,7 +391,7 @@ export function renderTopic(t: TopicView): string {
         ${parts.action}
         ${renderSuggestions(t.id, "task", t.suggestions)}
         ${parts.reason}
-        ${renderSources(t)}
+        ${renderSources(t, repos)}
       </div>
     </div>
   </div>
@@ -494,7 +500,14 @@ export function renderTopicsPage(view: TopicsView): string {
 
 // ---- seen items ----
 
-export type ItemsView = { filter: ItemFilter; list: ItemList; vias: string[] };
+export type ItemsView = {
+  filter: ItemFilter;
+  list: ItemList;
+  vias: string[];
+  // By link: the topic written about it, and what became of a request for one.
+  pages: Map<string, number>;
+  requests: Map<string, RequestStatus>;
+};
 
 const SECTION_ICON: Record<string, IconName> = {
   "ツール・サービス": "wrench",
@@ -506,17 +519,74 @@ const SECTION_ICON: Record<string, IconName> = {
 
 const sectionIcon = (section: string): string => icon(SECTION_ICON[section] ?? "info");
 
-function renderItem(item: SeenItem): string {
+const NUMBER = new Intl.NumberFormat("en-US");
+
+function repoFactsHtml({
+  language,
+  stars,
+}: {
+  language?: string | undefined;
+  stars?: number | undefined;
+}): string {
+  return [
+    language ? `<span>${escapeHtml(language)}</span>` : "",
+    stars === undefined ? "" : `<span title="スター">${icon("star")}${NUMBER.format(stars)}</span>`,
+  ].join("");
+}
+
+// The column that differs by kind.
+function renderFacts(entry: SeenEntry | null): string {
+  switch (entry?.kind) {
+    case "article":
+      return entry.published_on ? `<time title="公開日">${entry.published_on}</time>` : "";
+    case "repo":
+      return repoFactsHtml(entry);
+    case "tool":
+    case "term":
+      return entry.seen_in
+        .map((url) => {
+          const host = hostOf(url).replace(/^www\./, "");
+          return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="見かけた記事 (${escapeHtml(host)})" aria-label="見かけた記事 (${escapeHtml(host)})">${siteIcon(hostOf(url))}</a>`;
+        })
+        .join("");
+    default:
+      return "";
+  }
+}
+
+export function renderPageRequest(
+  { id, url, title }: { id: number; url: string; title: string },
+  status: RequestStatus | undefined,
+): string {
+  const asked = status === "asked";
+  const label = asked ? "ページ待ち (押すと取り消す)" : "ページにする";
+  const vals = JSON.stringify({ item: id, url, title, status: asked ? "" : "asked" });
+  return `<button type="button" id="page-${id}" class="promote${asked ? " on" : ""}" aria-label="${label}" title="${label}" hx-post="/api/v1/page-requests" hx-vals="${escapeHtml(vals)}" hx-swap="outerHTML">${icon(asked ? "clock" : "file-plus")}</button>`;
+}
+
+function renderPromotion(item: SeenItem, view: ItemsView): string {
+  const url = safeHref(item.url);
+  if (!url) return "";
+
+  const link = linkKey(url);
+  const topicId = view.pages.get(link);
+  return topicId === undefined
+    ? renderPageRequest({ id: item.id, url, title: item.name }, view.requests.get(link))
+    : `<a class="promote has-page" href="/#topic-${topicId}" aria-label="ページを開く" title="ページを開く">${icon("file-text")}</a>`;
+}
+
+function renderItem(item: SeenItem, view: ItemsView): string {
   const url = safeHref(item.url);
   const name = url
     ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${siteIcon(hostOf(url))}${escapeHtml(item.name)}</a>`
     : `<b>${escapeHtml(item.name)}</b>`;
-  return `<li class="seen"><span class="seen-name">${name}</span><span>${escapeHtml(item.description ?? "")}</span><span class="seen-via">${item.vias.map(viaBadge).join("")}</span></li>`;
+  return `<li class="seen"><span class="seen-name">${name}</span><span>${escapeHtml(item.description ?? "")}</span><span class="seen-facts">${renderFacts(item.entry)}</span><span class="seen-via">${item.vias.map(viaBadge).join("")}</span><span class="seen-page">${renderPromotion(item, view)}</span></li>`;
 }
 
 // Runs of the same day and section share a heading; a page that starts in the
 // middle of a run goes on without repeating it.
-function renderItemRows({ list, filter }: ItemsView): string {
+function renderItemRows(view: ItemsView): string {
+  const { list, filter } = view;
   const html: string[] = [];
   let { previous } = list;
   let rows: string[] = [];
@@ -533,7 +603,7 @@ function renderItemRows({ list, filter }: ItemsView): string {
         `<h3 class="seen-section">${sectionIcon(item.section)}${escapeHtml(item.section)}</h3>`,
       );
     }
-    rows.push(renderItem(item));
+    rows.push(renderItem(item, view));
     previous = item;
   }
   flush();

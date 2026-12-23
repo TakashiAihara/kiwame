@@ -42,7 +42,44 @@
       }
     }
   ],
-  "items": [{ "name": "ツール名", "url": "https://...", "description": "一言説明", "kind": "tool" }]
+  "seen": {
+    "articles": [
+      {
+        "via": ["x"],
+        "title": "記事か投稿の題",
+        "url": "https://example.com/post",
+        "about": "中身をひとことで",
+        "published_on": "2026-12-21"
+      }
+    ],
+    "repos": [
+      {
+        "via": ["hatebu"],
+        "name": "owner/name",
+        "about": "何をするものか",
+        "language": "Rust",
+        "stars": 1200
+      }
+    ],
+    "tools": [
+      {
+        "via": ["hatebu"],
+        "name": "ツール名",
+        "about": "何をするものか",
+        "url": "https://tool.example.com",
+        "seen_in": ["https://example.com/post"]
+      }
+    ],
+    "terms": [
+      {
+        "via": ["hatebu"],
+        "name": "用語",
+        "about": "どういう意味か",
+        "seen_in": ["https://example.com/post"]
+      }
+    ]
+  },
+  "fetched": [{ "via": "x", "count": 42 }]
 }
 ```
 
@@ -52,25 +89,29 @@
 - `model` はページを書いたモデルの名前
 - `sources[].via` は見つけた場所 (出典)。`hatebu` / `x` / `qiita` / `zenn` / `google-news` / `discover` / `github-trending`。増やすときは `src/via.ts` に表示名を足す。同じ記事が複数の場所に出たら全部書く
 - `sources[].published_on` は記事の公開日 (YYYY-MM-DD)。話題の公開日は、その中で一番古い日
-- `items` は話題にしなかったものも含めた「見かけたもの」。`section` は `ツール・サービス` / `用語` / `GitHub repo` / `記事` / `拾わなかったもの` のどれか、`description` は何をするものかをひとことで、`via` は見つけた場所。`/items` の画面に日付ごと・種類ごとに並ぶ
-- `fetched` (topics と同じ階層) は、その期間に出典ごとに何件取れたか `[{ "via": "x", "count": 42 }]`。取れて 0 件だった出典は 0 と書き、取得に失敗した出典は書かない。`kiwame coverage` が、書かれていない日と出典を「まだ」と出す
-- `scores` は各 0〜20 の整数で、5 つの合計が総合 (100 点満点)。`urgency` 緊急度 (放っておくといつ困るか) / `importance` 重要度 (影響や効果の大きさ) / `relevance` 関連度 (読者が使っている物に当たるか) / `learning` 学び (長く使える知識か) / `improvement` 改善 (作業の進め方が良くなるか)。総合は送らない。kiwame が足し、一覧の既定の並びに使う
+- `seen` は「見かけたもの」。話題にしたものも、しなかったものも全部入れる。種類ごとに型が違い、正本は `src/seen.ts`。省いてよいのは `published_on` / `language` / `stars` / ツールの `url`
+- 話題の `sources` に同じ URL があれば、「見かけたもの」の行からその話題が開ける。印は送らない。GitHub は `owner/name` が同じなら同じものとみなす
+- `fetched` は、その期間に出典ごとに何件取れたか。`period` の `start` と `end` が要る。省いて再登録すると前の値が残る。取れて 0 件だった出典は 0 と書き、取得に失敗した出典は書かない。`kiwame coverage` が、書かれていない日と出典を「まだ」と出す
+- `scores` は各 0〜20 の整数で、5 つの合計が総合 (100 点満点)。`urgency` 緊急度 (放っておくといつ困るか) / `importance` 重要度 (影響や効果の大きさ) / `relevance` 関連度 (読者が使っている物に当たるか) / `learning` 学び (長く使える知識か) / `improvement` 改善 (作業の進め方が良くなるか)。総合は送らない。kiwame が足し、一覧の既定の並びに使う。`urgency` が 12 以上 (今週から今月の間に困る) の話題は、総合に関わらず先頭に並ぶ
 - `tasks` と `questions` は suggestions に写し、選んだか・答えたかの状態をそこで持つ。`answer` を省いた質問は「回答待ち」になる
-- 古い形 (`heading` / `category` / `summary` / `body_md` / `sources` を topic に直接書く) も受ける。`publish-md` と `import-outline` が使っている
+- 100 文字の上限は空白を数えない
+- 古い形 (`items` と、`heading` / `category` / `summary` / `body_md` / `sources` を topic に直接書く) も受ける。`publish-md` と `import-outline` が使っている
 
 ## フィールドの決まり
 
 - `feed`: 取り込み元の識別子。`x-osusume` / `hatebu-tech` / `google-news` / `discover` / `github-trending` / `google-foryou`
 - `topics[].category`: `対応検討` / `導入検討` / `新しい知識` の 3 値 (現行の文書構造に対応)
 - `topics[].topic_key`: 文書内で一意な安定キー。再登録 (upsert) 時の対応付けに使う。slug か連番
-- `topics` と `items` は別物。topics は「話題」(仕分け・評価の対象)、items は「見かけたもの」側の全件リスト (検索対象)
+- `topics` は必須。再登録で外した話題は、ユーザーが触っていなければ消える
+- 知らない欄は 400 で拒否する。`period` の日付は YYYY-MM-DD
 - **仕分け状態 (チェック・verdict) はこの形式に含めない**。triage はユーザーが UI で付けるもので、ダイジェストの内容とは別の軸
 - `sources` / `items` の `kind`: `post` / `article` / `repo` / `tool` / `other` 程度に正規化する
 
 ## 冪等性
 
 - `POST /digests` は `(feed, period, title)` または明示の `digest_id` で upsert する。同じダイジェストを再登録しても topics/items が二重にならないよう、`topic_key` / item の自然キーで対応付ける
-- 実装は「delete + insert」でも「差分 upsert」でもよいが、triage などユーザーが付けたデータを消さないこと。再登録時は topics/items の内容だけを更新し、triage / tags / suggestions は保持する。suggestions は `kind` と `title` が同じものを飛ばし、新しいものだけ足す
+- 登録は 1 つの transaction。失敗したら何も残らない
+- triage などユーザーが付けたデータを消さないこと。再登録時は topics/items の内容だけを更新し、triage / tags / suggestions は保持する。suggestions は新しい内容に入れ替える。選んだもの、後から答えが入ったもの、ユーザーの質問は残す
 
 ## google-foryou-digest の正規化 (未決事項の具体化)
 

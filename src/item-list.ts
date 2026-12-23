@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { linkKey, type SeenEntry } from "./seen.ts";
 import { registeredOn } from "./store.ts";
 import { feedsOf, viasOf } from "./via.ts";
 
@@ -12,7 +13,7 @@ export const ITEM_SECTIONS = [
 ] as const;
 
 const SECTION = `COALESCE(i.section, CASE i.kind
-  WHEN 'tool' THEN 'ツール・サービス' WHEN 'other' THEN '用語' WHEN 'repo' THEN 'GitHub repo'
+  WHEN 'tool' THEN 'ツール・サービス' WHEN 'term' THEN '用語' WHEN 'other' THEN '用語' WHEN 'repo' THEN 'GitHub repo'
   ELSE '記事' END)`;
 const SECTION_ORDER = `CASE ${SECTION} ${ITEM_SECTIONS.map((s, i) => `WHEN '${s}' THEN ${i}`).join(" ")} ELSE ${ITEM_SECTIONS.length} END`;
 const DAY = registeredOn("d.created_at");
@@ -35,6 +36,8 @@ export type SeenItem = {
   section: string;
   day: string;
   vias: string[];
+  // The fields of its own kind; null for the older form, which had none.
+  entry: SeenEntry | null;
 };
 
 export type ItemList = {
@@ -80,15 +83,19 @@ export function listItems(db: Database, filter: ItemFilter): ItemList {
     : "";
   const before = filter.offset > 0 ? 1 : 0;
   const rows = db
-    .query<Omit<SeenItem, "vias"> & { via: string | null; feed: string }, (string | number)[]>(
-      `SELECT i.id, i.name, i.url, i.description, i.via, d.feed, ${SECTION} AS section, ${DAY} AS day
+    .query<
+      Omit<SeenItem, "vias" | "entry"> & { via: string | null; entry: string | null; feed: string },
+      (string | number)[]
+    >(
+      `SELECT i.id, i.name, i.url, i.description, i.via, i.entry, d.feed, ${SECTION} AS section, ${DAY} AS day
        ${from} ${inSections}
        ORDER BY day DESC, ${SECTION_ORDER}, d.feed, i.position, i.id
        LIMIT ? OFFSET ?`,
     )
     .all(...params, ...filter.sections, filter.limit + before + 1, filter.offset - before)
-    .map(({ via, feed, ...row }) => ({
+    .map(({ via, entry, feed, ...row }) => ({
       ...row,
+      entry: entry ? (JSON.parse(entry) as SeenEntry) : null,
       vias: via ? (JSON.parse(via) as string[]) : viasOf(feed, null),
     }));
   return {
@@ -101,4 +108,17 @@ export function listItems(db: Database, filter: ItemFilter): ItemList {
       return count || filter.sections.includes(section) ? [{ section, count: count ?? 0 }] : [];
     }),
   };
+}
+
+// What was last recorded about a repository, for the pages written about it.
+export function repoFacts(db: Database, url: string): (SeenEntry & { kind: "repo" }) | null {
+  const link = linkKey(url);
+  if (!link.startsWith("github.com/")) return null;
+  const row = db
+    .query<{ entry: string }, [string]>(
+      `SELECT entry FROM items WHERE kind = 'repo' AND entry IS NOT NULL
+         AND 'github.com/' || lower(name) = ? ORDER BY id DESC LIMIT 1`,
+    )
+    .get(link);
+  return row && (JSON.parse(row.entry) as SeenEntry & { kind: "repo" });
 }

@@ -12,7 +12,7 @@ flowchart LR
     PUB["publish pipeline<br/>(skill / publish.py /<br/>google-foryou-digest)"] --> CLI
     IMP["import-outline<br/>(一度きりの移行ツール)"] --> API
     OA["Outline API<br/>(過去分の移行のみ)"] -.-> IMP
-    LLM["9router (oi1)<br/>タスク候補・Question 候補"] -.-> API
+
     skill["feed-extract skill<br/>(d1 で実行)"] -.->|"仕訳データの読み出し<br/>(export API)"| API
     orch["統括セッション<br/>(別途・後回し)"] -.->|"仕分けデータ・候補を読み<br/>役割別 session を起動"| API
 ```
@@ -23,7 +23,8 @@ flowchart LR
 - Web UI: htmx のサーバーレンダリング。API を叩くだけの view 層なので、後で SPA に置き換え可能
 - CLI: 登録 CLI。publish pipeline と agent session が使う。`bun build --compile` で単一バイナリ配布を想定
 - DB: SQLite (bun:sqlite)。永続 volume に置く。スキーマ案は `docs/data-model.md`
-- LLM: 9router (oi1) 経由。タスク候補・Question 候補の生成に使う。呼ぶときは `"stream": false` を付ける (stream 省略だと全段が空判定になる既知の欠陥)
+- LLM: アプリからは呼ばない。スコア・タグ・タスク候補・Q&A は、登録する側の AI が `Page` に書いて送る
+- favicon: サーバが Google の取得口から中継する。渡るのは記事のサイトのホスト名だけ
 - import-outline: Outline → kiwame の一度きりの移行ツール。通常運用では使わない
 
 ## データフロー
@@ -53,7 +54,7 @@ flowchart LR
 - oi1 の Coolify でアプリを立てる (`ta.oci.add-app` の流れ)
 - ドメインは `kiwame.takashiaihara.site` を想定 (home-only NSG の内側)
 - Bun のコンテナで動かし、SQLite は永続 volume に置く
-- secrets は Infisical home/prod 経由。アプリが必要とするのは API トークン程度。9router の接続情報は既存の oi1 側設定を使う
+- secrets は Infisical home/prod 経由。アプリが必要とするのは API トークン程度
 
 ## 境界
 
