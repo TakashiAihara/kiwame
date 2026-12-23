@@ -7,6 +7,7 @@ import { createApi, type ApiEnv } from "./api.ts";
 import { getDocument, listDocuments, listFeeds, search } from "./store.ts";
 import { renderDetailPage, renderListPage, renderSearchPage, type ListView } from "./web.ts";
 import { escapeHtml } from "./html.ts";
+import { favicon } from "./favicon.ts";
 import htmxJsPath from "../public/htmx.min.js" with { type: "file" };
 import appJsPath from "../public/app.js" with { type: "file" };
 import appCssPath from "../public/app.css" with { type: "file" };
@@ -93,6 +94,8 @@ app.get("/static/*", (c) => {
   const type = c.req.path.endsWith(".css") ? "text/css" : "text/javascript";
   return new Response(file, { headers: { "content-type": `${type}; charset=utf-8` } });
 });
+
+app.get("/favicon/:host", (c) => favicon(c.req.param("host")));
 
 app.route("/api/v1", createApi());
 

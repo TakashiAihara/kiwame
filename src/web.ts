@@ -15,6 +15,22 @@ const FEED_LABELS: Record<string, string> = {
   discover: "Discover",
 };
 
+const FEED_SITES: Record<string, string> = {
+  "x-osusume": "x.com",
+  "x-digest": "x.com",
+  "google-foryou": "news.google.com",
+  "google-news": "news.google.com",
+  "hatebu-tech": "b.hatena.ne.jp",
+  "github-trending": "github.com",
+  discover: "www.google.com",
+};
+
+function siteIcon(host: string): string {
+  return host
+    ? `<img class="site-icon" src="/favicon/${encodeURIComponent(host)}" alt="" width="16" height="16" loading="lazy">`
+    : "";
+}
+
 export function feedLabel(feed: string): string {
   return FEED_LABELS[feed] ?? feed;
 }
@@ -87,7 +103,7 @@ function renderDigestTile(d: DocumentListItem, showTitle: boolean): string {
       ? `<span class="tile-left">残り <b>${d.untriaged_count}</b> / ${d.topic_count}</span>`
       : `<span class="tile-left">✓ ${d.topic_count} 件</span>`;
   return `<a class="tile${d.untriaged_count === 0 ? " done" : ""}" href="/digest/${encodeURIComponent(d.id)}" title="${escapeHtml(d.title)}">
-  <span class="tile-name">${escapeHtml(feedLabel(d.feed))}</span>
+  <span class="tile-name">${siteIcon(FEED_SITES[d.feed] ?? "")}${escapeHtml(feedLabel(d.feed))}</span>
   ${state}
   <progress max="${Math.max(d.topic_count, 1)}" value="${done}" aria-label="仕分け済み ${done} / ${d.topic_count}"></progress>
   ${showTitle ? `<span class="tile-title">${escapeHtml(d.title)}</span>` : ""}
@@ -161,7 +177,7 @@ ${renderListInner(view)}
 // ---- digest detail ----
 
 function hostOf(url: string): string {
-  return URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, "") : "";
+  return URL.canParse(url) ? new URL(url).hostname : "";
 }
 
 function renderSources(sources: TopicView["sources"]): string {
@@ -170,7 +186,9 @@ function renderSources(sources: TopicView["sources"]): string {
     .map((s) => {
       const url = safeHref(s.url);
       const label = escapeHtml(s.title || s.url || "");
-      const host = url ? `<span class="source-host">${escapeHtml(hostOf(url))}</span>` : "";
+      const host = url
+        ? `<span class="source-host">${siteIcon(hostOf(url))}${escapeHtml(hostOf(url).replace(/^www\./, ""))}</span>`
+        : "";
       return url
         ? `<a class="source" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><span>${label}</span>${host}</a>`
         : `<div class="source"><span>${label}</span></div>`;
@@ -284,7 +302,7 @@ function renderPart(section: MdSection, cls = ""): string {
 function renderRow(t: TopicView): string {
   return `<a class="row" id="row-${t.id}" href="#topic-${t.id}" data-category="${escapeHtml(t.category ?? "")}">
   <span class="row-top"><span class="cat ${categoryClass(t.category)}">${escapeHtml(t.category ?? "区分なし")}</span>${renderMark(t, false)}</span>
-  <span class="heading">${escapeHtml(t.heading)}</span>
+  <span class="heading">${siteIcon(hostOf(t.sources.find((s) => s.url)?.url ?? ""))}${escapeHtml(t.heading)}</span>
 </a>`;
 }
 

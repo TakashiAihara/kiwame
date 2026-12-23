@@ -132,6 +132,11 @@ progress::-moz-progress-bar {
   background: var(--accent);
 }
 
+.site-icon {
+  margin-right: 6px;
+  vertical-align: -3px;
+}
+
 /* ---- digest list ---- */
 
 .day {
