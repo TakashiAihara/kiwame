@@ -130,6 +130,12 @@ function show(id, picked = true) {
   });
   const next = row?.nextElementSibling;
   if (next?.matches(".row")) load(idOf(next));
+
+  // Moving by key can stop short of the element that loads more rows.
+  const more = document.querySelector(".more-rows");
+  if (more && row && rows().indexOf(row) >= rows().length - 10) {
+    window.htmx.trigger(more, "intersect");
+  }
 }
 
 // The hash is the selection, so the phone's back button returns to the list.
