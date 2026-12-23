@@ -189,6 +189,9 @@ document.addEventListener("htmx:afterSettle", (event) => {
   const triage = event.target.closest?.(".triage");
   if (triage) noteUnread(triage.id.slice("triage-".length), isUnread(triage));
   if (event.target.id === "topic-rows") onNewList();
+
+  // A topic that joined the list meanwhile pushes rows already here onto the next page.
+  for (const row of rows()) if (rowOf(idOf(row)) !== row) row.remove();
 });
 
 // ---- keyboard ----
