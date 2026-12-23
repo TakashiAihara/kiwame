@@ -207,7 +207,11 @@ document.addEventListener("htmx:oobAfterSwap", (event) => {
 
 document.addEventListener("htmx:afterSettle", (event) => {
   const triage = event.target.closest?.(".triage");
-  if (triage) noteUnread(triage.id.slice("triage-".length), isUnread(triage));
+  if (triage) {
+    const id = triage.id.slice("triage-".length);
+    noteUnread(id, isUnread(triage));
+    if (!isUnread(triage)) clearSaveError(`mark-${id}`);
+  }
   if (event.target.id === "topic-rows") onNewList();
 
   // A topic that joined the list meanwhile pushes rows already here onto the next page.
@@ -281,20 +285,28 @@ labelTheme();
 
 const saveError = document.getElementById("save-error");
 
-// What failed: only its own success clears the message.
-let failed = null;
+// What failed and has not succeeded since, the latest last: one success must
+// not hide another loss.
+const failures = new Map();
 
 function showSaveError(message, what) {
-  failed = what;
-  saveError.textContent = message;
-  saveError.hidden = false;
+  failures.delete(what);
+  failures.set(what, message);
+  renderSaveError();
 }
 function clearSaveError(what) {
-  if (what === failed) saveError.hidden = true;
+  if (failures.delete(what)) renderSaveError();
+}
+function renderSaveError() {
+  saveError.textContent = [...failures.values()].at(-1) ?? "";
+  saveError.hidden = failures.size === 0;
 }
 
-// Which control sent a request: several save to the same address.
-const senderOf = ({ elt, requestConfig }) => `${requestConfig.path} ${elt.id || elt.name || ""}`;
+// Which control sent a request, the five stars being one. After a swap the
+// event's own element is no longer the sender.
+function senderOf({ requestConfig: { path, elt } }) {
+  return `${path} ${elt.id.replace(/^star\d/, "star") || elt.name || ""}`;
+}
 
 // The element that loads more rows fires once, so a failed one is put back.
 function retryMoreRows(element) {
@@ -302,9 +314,9 @@ function retryMoreRows(element) {
 
   showSaveError("続きを読み込めませんでした。5 秒後にもう一度試します。", "more-rows");
   setTimeout(() => {
+    clearSaveError("more-rows");
     // Another filter was chosen meanwhile.
     if (!element.isConnected) return;
-    clearSaveError("more-rows");
     const again = element.cloneNode(true);
     element.replaceWith(again);
     window.htmx.process(again);
