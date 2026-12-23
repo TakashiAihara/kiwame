@@ -64,6 +64,13 @@ test("a republish answers a waiting question and drops the author's unused wordi
   ]);
 });
 
+test("a republish that lost an answer keeps the one it had", async () => {
+  const { send, list } = setup();
+  await send("/digests", digest(topic("a")));
+  await send("/digests", digest(topic("a", { questions: [{ question: "why?" }] })));
+  expect((await list()).find((s: any) => s.title === "why?").answer).toBe("because");
+});
+
 test("a repeated tag is stored once", async () => {
   const { app, send, list } = setup();
   await send("/digests", digest(topic("a")));

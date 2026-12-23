@@ -134,6 +134,10 @@ test("asking puts an entry on the list until its page exists or the request is t
   expect((await post({ url: "javascript:1", title: "t" })).status).toBe(400);
   await post({ url: URL_A, title: "t" });
   expect(await open()).toEqual([{ url: URL_A, title: "t", reason: "asked" }]);
+  await post({ url: URL_A, title: "t", status: "declined" });
+  expect(await open()).toEqual([]);
+  await post({ url: URL_A, title: "t" });
+  expect(await open()).toHaveLength(1);
   await post({ url: URL_A, title: "t", status: "" });
   expect(await open()).toEqual([]);
   await post({ url: URL_A, title: "t" });
@@ -155,6 +159,14 @@ test("a repository seen on three days in two weeks is listed until declined", ()
   const titles = (today: string) => openPageRequests(db, today).map((r) => [r.title, r.reason]);
   expect(titles("2026-12-21")).toEqual([["o/often", "recurring"]]);
   expect(titles("2026-12-22")).toEqual([]);
+
+  const source = { via: ["x"], title: "s", url: "https://github.com/o/often" } as never;
+  const other = setup();
+  for (const day of days) other.register(day, { seen: { repos: [repo("o/often")] } });
+  other.register("2026-12-19", {
+    topics: [{ topic_key: "k", page: page({ sources: [source] }) }],
+  });
+  expect(openPageRequests(other.db, "2026-12-21")).toEqual([]);
 
   db.exec(
     "INSERT INTO page_requests VALUES ('github.com/o/often', 'https://github.com/o/often', 'o/often', 'declined', '')",
