@@ -590,13 +590,17 @@ kbd {
   padding: 0;
   list-style: none;
 }
+.md ol {
+  padding-left: 1.6em;
+  list-style: decimal;
+}
 .lines {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .lines li,
-.md li {
+.md {
   overflow-wrap: anywhere;
 }
 .lines li,
@@ -612,8 +616,12 @@ kbd {
 .md li ul,
 .md li ol {
   margin-top: 2px;
+  padding-left: 1.4em;
   color: var(--muted);
   font-size: 14px;
+}
+.md li ul {
+  list-style: disc;
 }
 .md li li {
   margin-bottom: 2px;
@@ -622,6 +630,7 @@ kbd {
   margin: 0 0 7px;
 }
 .md pre {
+  margin: 8px 0;
   padding: 10px;
   border-radius: 6px;
   background: var(--sunken);
@@ -632,6 +641,25 @@ kbd {
   border-radius: 4px;
   background: var(--sunken);
   font-size: 13px;
+}
+.md pre code {
+  padding: 0;
+  background: none;
+}
+.md table {
+  display: block;
+  margin: 8px 0;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.md th,
+.md td {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+}
+.md th:not([align]) {
+  text-align: left;
 }
 .md img {
   max-width: 100%;

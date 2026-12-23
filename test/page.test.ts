@@ -206,3 +206,58 @@ test("the chart puts a full score on the outer ring", () => {
   });
   expect(html).toContain('class="area" points="130,32 130,96 130,96 130,96 130,96"');
 });
+
+const withDetail = (detail: string) => {
+  const db = openDb(":memory:");
+  const { documentId } = upsertDigest(db, parse({ topic_key: "k", page: page({ detail }) }));
+  return { db, html: renderTopic(getDocument(db, documentId)!.topics[0]!) };
+};
+
+test("the detail is markdown: prose gets its spaces, code is left as it was sent", () => {
+  const detail =
+    "    OAuthの字下げ\n\nOAuthの要求 `OAuthの印`\n\n```http\nOAuthの値 <b>\n# not a `heading\n```\n\n~~~\nRFCの番号\n~~~\n\n| OAuthの列 | b |\n|---|--:|\n| 1 | 2 |";
+  const { html } = withDetail(detail);
+  expect(html).toContain("<pre><code>OAuthの字下げ");
+  expect(html).toContain("OAuth の要求 <code>OAuthの印</code>");
+  expect(html).toContain('<code class="language-http">OAuthの値 &lt;b&gt;');
+  expect(html).toContain("RFCの番号");
+  expect(html).toContain("<th>OAuth の列</th>");
+});
+
+test("the detail links out in a new tab, loads nothing from elsewhere and runs nothing", () => {
+  const { html } = withDetail(
+    '[site](https://a.example.com/?a=1&b=2 "a \\" b") [bad](javascript:1) ![shot](https://b.example.com/i.png) ![no](data:1) <script>',
+  );
+  expect(html).toContain(
+    '<a href="https://a.example.com/?a=1&amp;b=2" title="a &quot; b" target="_blank" rel="noopener noreferrer">site</a> bad',
+  );
+  expect(html).toContain('<a href="https://b.example.com/i.png" target="_blank"');
+  expect(html).toContain("&lt;script&gt;");
+  expect(html).not.toMatch(
+    /b\.example\.com[^>]*<img|<img[^>]*b\.example|javascript:|data:1|<script/,
+  );
+});
+
+test("the detail has no headings, wherever they hide, and a limit", () => {
+  for (const heading of ["# a", "a\n\n### b", "a\n===", "> # a", "- ## a"]) {
+    expect(errorsOf(page({ detail: heading }))).toEqual(["topics.0.page.detail"]);
+  }
+  expect(errorsOf(page({ detail: "a\n\n---\n\n```\n# a\n```" }))).toBeUndefined();
+  expect(errorsOf(page({ detail: "a".repeat(4000) }))).toBeUndefined();
+  expect(errorsOf(page({ detail: "a".repeat(4001) }))).toEqual(["topics.0.page.detail"]);
+  expect(errorsOf(page({ detail: " \n" }))).toEqual(["topics.0.page.detail"]);
+  expect(errorsOf(page({ detail: undefined }))).toBeUndefined();
+});
+
+test("a snippet shows the words sought as they were written", () => {
+  const { db } = withDetail(
+    "before\n\n```http\ngrant_type=`x`\n```\n\n| a | b |\n|---|:-:|\n| 1 | 2 |",
+  );
+  expect(search(db, "grant_type").map((h) => h.snippet)).toEqual([
+    "before grant_type=`x` | a | b | | 1 | 2 |",
+  ]);
+
+  const other = openDb(":memory:");
+  upsertDigest(other, parse({ topic_key: "k", page: page({ why: ["set MAX_THINKING_TOKENS"] }) }));
+  expect(search(other, "max_thinking")[0]?.snippet).toBe("set MAX_THINKING_TOKENS");
+});

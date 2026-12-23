@@ -310,7 +310,13 @@ type TopicMatch = {
 
 // The text the words were found in, so that the snippet can show them.
 function matchedText(r: TopicMatch): string {
-  if (r.page) return r.page_match ?? r.suggestion_match ?? r.summary ?? "";
+  if (r.page) {
+    // Only what frames code and tables goes: other marks may be the words sought.
+    return (r.page_match ?? r.suggestion_match ?? r.summary ?? "")
+      .replace(/^\s*(`{3,}.*|~{3,}.*|[-:| ]*-{3}[-:| ]*)$/gm, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
   return mdToText(r.summary ?? r.body_md ?? "");
 }
 
