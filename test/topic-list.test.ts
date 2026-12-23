@@ -103,6 +103,8 @@ test("pages follow each other without gaps, and the link keeps the filter", () =
   const filter: TopicFilter = {
     via: "zenn",
     from: "2026-12-01",
+    to: "2099-01-01",
+    since: "2026-12-01T00:00:00.000Z",
     categories: ["対応検討"],
     unread: true,
     sort: "learning",
@@ -117,6 +119,8 @@ test("pages follow each other without gaps, and the link keeps the filter", () =
   expect(Object.fromEntries(new URL(next, "http://x").searchParams)).toEqual({
     via: "zenn",
     from: "2026-12-01",
+    to: "2099-01-01",
+    since: "2026-12-01T00:00:00.000Z",
     unread: "1",
     sort: "learning",
     offset: "1",
@@ -169,7 +173,31 @@ test("a page's own places win over the feed of its digest", () => {
     listTopics(db, { via, categories: [], unread: false, sort: "total", limit: 9, offset: 0 })
       .total;
   expect([count("zenn"), count("hatebu")]).toEqual([1, 0]);
-  expect(listVias(db)).toEqual(["hatebu", "zenn"]);
+  expect(listVias(db)).toEqual(["zenn"]);
+});
+
+test("reading topics while going down the unread list skips none", () => {
+  const { db, names, list } = setup();
+  const since = new Date().toISOString();
+  const seen: string[] = [];
+  for (let offset = 0; offset < 4; offset += 2) {
+    const page = list({ unread: true, since, limit: 2, offset });
+    for (const topic of page.topics) {
+      seen.push(topic.heading);
+      updateTriage(db, topic.id, { read: true });
+    }
+  }
+  expect(seen).toEqual(["urgent", "better", "useful", "old"]);
+  expect(names({ unread: true, since: "9999-01-01T00:00:00.000Z" })).toEqual([]);
+});
+
+test("a chosen category stays in the list of categories at zero", () => {
+  const { list } = setup();
+  expect(list({ categories: ["導入検討"] }).categories).toEqual([
+    { category: "対応検討", count: 3 },
+    { category: "導入検討", count: 0 },
+    { category: "新しい知識", count: 1 },
+  ]);
 });
 
 test("only the listed orders are accepted", () => {

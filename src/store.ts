@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { viasOf } from "./via.ts";
 import { nowIso } from "./db.ts";
 import { mdToText } from "./markdown.ts";
 import type { Page } from "./page.ts";
@@ -292,34 +293,61 @@ export type SearchHit = {
   // Only for items; a topic opens in the reader.
   url: string | null;
   snippet: string;
+  vias: string[];
 };
+
+// The page's own texts, minus the author's model and the tasks and questions:
+// those are shown from the suggestions, where answers change later.
+const SHOWN_TEXT = `j.type = 'text' AND j.fullkey != '$.model' AND j.fullkey NOT LIKE '$.tasks%' AND j.fullkey NOT LIKE '$.questions%'`;
+
+type TopicMatch = {
+  summary: string | null;
+  body_md: string | null;
+  page: string | null;
+  page_match: string | null;
+  suggestion_match: string | null;
+};
+
+// The text the words were found in, so that the snippet can show them.
+function matchedText(r: TopicMatch): string {
+  if (r.page) return r.page_match ?? r.suggestion_match ?? r.summary ?? "";
+  return mdToText(r.summary ?? r.body_md ?? "");
+}
 
 export function search(db: Database, q: string, limit = 50): SearchHit[] {
   const like = `%${likeEscape(q)}%`;
   const topicRows = db
     .query<
-      {
+      TopicMatch & {
         topic_id: number;
         document_id: string;
         document_title: string;
         feed: string;
         period_end: string | null;
         heading: string;
-        summary: string | null;
-        body_md: string | null;
       },
-      [string, string, string, string, string, number]
+      [string, number]
     >(
-      `SELECT t.id AS topic_id, t.document_id, d.title AS document_title, d.feed, d.period_end,
-         t.heading, t.summary, t.body_md
-       FROM topics t JOIN documents d ON d.id = t.document_id
-       WHERE t.heading LIKE ? ESCAPE '\\' OR t.summary LIKE ? ESCAPE '\\' OR t.body_md LIKE ? ESCAPE '\\'
-         OR EXISTS (SELECT 1 FROM json_tree(t.page) j WHERE j.type = 'text' AND j.atom LIKE ? ESCAPE '\\')
-         OR EXISTS (SELECT 1 FROM topic_tags g WHERE g.topic_id = t.id AND g.tag LIKE ? ESCAPE '\\')
-       ORDER BY COALESCE(d.period_end, d.created_at) DESC
-       LIMIT ?`,
+      `SELECT * FROM (
+         SELECT t.id AS topic_id, t.document_id, d.title AS document_title, d.feed, d.period_end,
+           t.heading, t.summary, t.body_md, t.page, d.created_at,
+           (SELECT j.atom FROM json_tree(t.page) j
+             WHERE ${SHOWN_TEXT} AND j.atom LIKE ?1 ESCAPE '\\' LIMIT 1) AS page_match,
+           (SELECT CASE WHEN s.answer LIKE ?1 ESCAPE '\\' THEN s.answer ELSE s.title END
+             FROM suggestions s
+             WHERE s.topic_id = t.id AND s.status != 'dismissed'
+               AND (s.title LIKE ?1 ESCAPE '\\' OR s.answer LIKE ?1 ESCAPE '\\')
+             LIMIT 1) AS suggestion_match
+         FROM topics t JOIN documents d ON d.id = t.document_id
+       ) m
+       WHERE heading LIKE ?1 ESCAPE '\\' OR body_md LIKE ?1 ESCAPE '\\'
+         OR (page IS NULL AND summary LIKE ?1 ESCAPE '\\')
+         OR page_match IS NOT NULL OR suggestion_match IS NOT NULL
+         OR EXISTS (SELECT 1 FROM topic_tags g WHERE g.topic_id = m.topic_id AND g.tag LIKE ?1 ESCAPE '\\')
+       ORDER BY COALESCE(period_end, created_at) DESC
+       LIMIT ?2`,
     )
-    .all(like, like, like, like, like, limit);
+    .all(like, limit);
   const itemRows = db
     .query<
       {
@@ -331,11 +359,12 @@ export function search(db: Database, q: string, limit = 50): SearchHit[] {
         name: string;
         url: string | null;
         description: string | null;
+        via: string | null;
       },
       [string, string, string, number]
     >(
       `SELECT i.id AS item_id, i.document_id, d.title AS document_title, d.feed, d.period_end,
-         i.name, i.url, i.description
+         i.name, i.url, i.description, i.via
        FROM items i JOIN documents d ON d.id = i.document_id
        WHERE i.name LIKE ? ESCAPE '\\' OR i.description LIKE ? ESCAPE '\\' OR i.url LIKE ? ESCAPE '\\'
        ORDER BY COALESCE(d.period_end, d.created_at) DESC
@@ -343,9 +372,7 @@ export function search(db: Database, q: string, limit = 50): SearchHit[] {
     )
     .all(like, like, like, limit);
   const needle = q.toLowerCase();
-  const snippetOf = (text: string | null): string => {
-    if (!text) return "";
-    const flat = mdToText(text);
+  const snippetOf = (flat: string): string => {
     const idx = flat.toLowerCase().indexOf(needle);
     if (idx < 0) return flat.slice(0, 160);
     const start = Math.max(0, idx - 60);
@@ -362,7 +389,8 @@ export function search(db: Database, q: string, limit = 50): SearchHit[] {
       period_end: r.period_end,
       heading: r.heading,
       url: null,
-      snippet: snippetOf(r.summary ?? r.body_md),
+      snippet: snippetOf(matchedText(r)),
+      vias: viasOf(r.feed, parsePage(r.page)),
     })),
     ...itemRows.map((r) => ({
       kind: "item" as const,
@@ -374,7 +402,8 @@ export function search(db: Database, q: string, limit = 50): SearchHit[] {
       period_end: r.period_end,
       heading: r.name,
       url: r.url,
-      snippet: snippetOf(r.description),
+      snippet: snippetOf(r.description ?? ""),
+      vias: r.via ? (JSON.parse(r.via) as string[]) : viasOf(r.feed, null),
     })),
   ];
   return hits;
@@ -457,6 +486,7 @@ export function addUserQuestion(db: Database, topicId: number, title: string): v
   ).run(topicId, title, now, now);
 }
 
+// An answer alone also closes the question, which keeps it across a republish.
 export function setSuggestionResult(
   db: Database,
   id: number,
@@ -465,7 +495,7 @@ export function setSuggestionResult(
   db.query(
     `UPDATE suggestions SET answer = COALESCE(?, answer), status = COALESCE(?, status), updated_at = ?
      WHERE id = ?`,
-  ).run(result.answer ?? null, result.status ?? null, nowIso(), id);
+  ).run(result.answer ?? null, result.status ?? (result.answer ? "done" : null), nowIso(), id);
   return (
     db
       .query<SuggestionRow, [number]>(

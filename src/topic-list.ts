@@ -37,7 +37,11 @@ const PAGE_VIAS = `SELECT v.value FROM json_each(t.page, '$.sources') s
 // Every via that has a topic or an item, for the filter's choices.
 export function listVias(db: Database): string[] {
   const feeds = db
-    .query<{ feed: string }, []>("SELECT DISTINCT feed FROM documents")
+    .query<{ feed: string }, []>(
+      `SELECT DISTINCT feed FROM documents d
+       WHERE EXISTS (SELECT 1 FROM topics WHERE document_id = d.id AND page IS NULL)
+          OR EXISTS (SELECT 1 FROM items WHERE document_id = d.id AND via IS NULL)`,
+    )
     .all()
     .flatMap((r) => FEED_VIA[r.feed] ?? []);
   const vias = db
@@ -59,6 +63,9 @@ export type TopicFilter = {
   to?: string | undefined;
   categories: string[];
   unread: boolean;
+  // When the reader opened the list. What they handle after that stays in the
+  // unread list, or the next page would skip as many topics as they had read.
+  since?: string | undefined;
   sort: TopicSort;
   limit: number;
   offset: number;
@@ -94,20 +101,27 @@ export function listTopics(db: Database, filter: TopicFilter): TopicList {
   }
   const from = `FROM topics t JOIN documents d ON d.id = t.document_id
     LEFT JOIN triage tr ON tr.topic_id = t.id WHERE ${scope.join(" AND ")}`;
-  const unreadOnly = filter.unread ? `AND ${UNTRIAGED_COND}` : "";
+  const unreadOnly = filter.unread ? `AND (${UNTRIAGED_COND} OR tr.updated_at >= ?)` : "";
+  const since = filter.unread ? [filter.since ?? "9999"] : [];
 
   const counts = db
     .query<{ total: number; unread: number }, string[]>(
       `SELECT COUNT(*) AS total, COALESCE(SUM(${UNTRIAGED_COND}), 0) AS unread ${from}`,
     )
     .get(...scopeParams)!;
-  const categories = db
+  const counted = db
     .query<{ category: string; count: number }, string[]>(
       `SELECT COALESCE(t.category, '') AS category, COUNT(*) AS count ${from} ${unreadOnly}
        GROUP BY 1`,
     )
-    .all(...scopeParams)
-    .toSorted((a, b) => CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category));
+    .all(...scopeParams, ...since);
+  // A chosen category stays listed at zero: its chip is the way to unchoose it.
+  const chosen = filter.categories
+    .filter((name) => !counted.some((c) => c.category === name))
+    .map((category) => ({ category, count: 0 }));
+  const categories = [...counted, ...chosen].toSorted(
+    (a, b) => CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category),
+  );
   const inCategories = filter.categories.length
     ? `AND COALESCE(t.category, '') IN (${filter.categories.map(() => "?").join(",")})`
     : "";
@@ -117,7 +131,7 @@ export function listTopics(db: Database, filter: TopicFilter): TopicList {
        ORDER BY ${ORDER[filter.sort]}, COALESCE(d.period_end, t.created_at) DESC, t.position, t.id
        LIMIT ? OFFSET ?`,
     )
-    .all(...scopeParams, ...filter.categories, filter.limit + 1, filter.offset)
+    .all(...scopeParams, ...since, ...filter.categories, filter.limit + 1, filter.offset)
     .map((r) => r.id);
   return {
     ...counts,

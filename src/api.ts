@@ -12,6 +12,7 @@ import {
   suggestionResultSchema,
 } from "./schema.ts";
 import { coverage } from "./coverage.ts";
+import { todayInJapan } from "./db.ts";
 import { upsertDigest } from "./ingest.ts";
 import {
   listDocuments,
@@ -222,7 +223,9 @@ export function createApi(): Hono<ApiEnv> {
     if (!parsed.success) {
       return c.json({ error: "invalid range", issues: parsed.error.issues }, 400);
     }
-    return c.json({ coverage: coverage(dbOf(c), parsed.data.from, parsed.data.to) });
+    return c.json({
+      coverage: coverage(dbOf(c), parsed.data.from, parsed.data.to, todayInJapan()),
+    });
   });
 
   api.get("/suggestions", (c) => {

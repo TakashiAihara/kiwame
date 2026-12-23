@@ -1,12 +1,12 @@
 import type { Database } from "bun:sqlite";
-import { listVias } from "./topic-list.ts";
 import { FEED_VIA } from "./via.ts";
 
 export type CoverageRow = {
   date: string;
   via: string;
   done: boolean;
-  // null when done by an older digest that did not record the count.
+  // Entries the place gave, for the whole period of the digest; null when done
+  // by an older digest that did not record it.
   fetched: number | null;
   digests: string[];
 };
@@ -21,45 +21,51 @@ function daysBetween(from: string, to: string): string[] {
   return days;
 }
 
-// One row per day and place, the missing ones included, so that whoever plans
-// the next research sees what is left. A digest over several days marks each
-// of them; its count is for the whole period.
-export function coverage(db: Database, from: string, to: string): CoverageRow[] {
-  const digests = db
-    .query<
-      { id: string; feed: string; start: string; end: string; fetched: string | null },
-      [string, string]
-    >(
+type Run = { id: string; start: string; end: string; via: string; count: number | null };
+
+function runs(db: Database): Run[] {
+  return db
+    .query<{ id: string; feed: string; start: string; end: string; fetched: string | null }, []>(
       `SELECT id, feed, COALESCE(period_start, period_end) AS start, period_end AS end, fetched
-       FROM documents WHERE period_end >= ? AND COALESCE(period_start, period_end) <= ?`,
+       FROM documents WHERE period_end IS NOT NULL`,
     )
-    .all(from, to)
-    .map((d) => {
-      const via = FEED_VIA[d.feed];
-      const recorded = d.fetched
-        ? (JSON.parse(d.fetched) as { via: string; count: number | null }[])
+    .all()
+    .flatMap(({ id, feed, start, end, fetched }) => {
+      const via = FEED_VIA[feed];
+      const places = fetched
+        ? (JSON.parse(fetched) as { via: string; count: number }[])
         : via
           ? [{ via, count: null }]
           : [];
-      return { ...d, recorded };
+      return places.map((place) => ({ id, start, end, ...place }));
     });
+}
 
-  const vias = new Set([...listVias(db), ...digests.flatMap((d) => d.recorded.map((r) => r.via))]);
-  return daysBetween(from, to).flatMap((date) =>
-    [...vias].toSorted().map((via) => {
-      const hits = digests
-        .filter((d) => d.start <= date && date <= d.end)
-        .flatMap((d) =>
-          d.recorded.filter((r) => r.via === via).map((r) => ({ id: d.id, count: r.count })),
-        );
-      const counts = hits.flatMap((h) => h.count ?? []);
-      return {
-        date,
-        via,
-        done: hits.length > 0,
-        fetched: counts.length ? counts.reduce((a, b) => a + b, 0) : null,
-        digests: hits.map((h) => h.id),
-      };
-    }),
+// One row per day and place, the missing ones included, so that whoever plans
+// the next research sees what is left. A place counts from the first day it was
+// researched, and no day after `today` is due.
+export function coverage(db: Database, from: string, to: string, today: string): CoverageRow[] {
+  const all = runs(db);
+  const firstDay = new Map<string, string>();
+  for (const { via, start } of all) {
+    if (start < (firstDay.get(via) ?? "9999")) firstDay.set(via, start);
+  }
+
+  return daysBetween(from, to < today ? to : today).flatMap((date) =>
+    [...firstDay]
+      .filter(([, first]) => first <= date)
+      .map(([via]) => via)
+      .toSorted()
+      .map((via) => {
+        const hits = all.filter((r) => r.via === via && r.start <= date && date <= r.end);
+        const counts = hits.flatMap((h) => h.count ?? []);
+        return {
+          date,
+          via,
+          done: hits.length > 0,
+          fetched: counts.length ? counts.reduce((a, b) => a + b, 0) : null,
+          digests: hits.map((h) => h.id),
+        };
+      }),
   );
 }

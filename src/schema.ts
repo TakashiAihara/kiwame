@@ -16,8 +16,8 @@ export type Source = z.infer<typeof sourceSchema>;
 
 export const periodSchema = z.object({
   label: z.string().optional(),
-  start: z.string().optional(),
-  end: z.string().optional(),
+  start: z.iso.date().optional(),
+  end: z.iso.date().optional(),
 });
 export type Period = z.infer<typeof periodSchema>;
 
@@ -89,7 +89,7 @@ export const topicInputSchema = z.looseObject({}).transform((raw, ctx) => {
 });
 export type TopicInput = z.infer<typeof topicInputSchema>;
 
-export const itemInputSchema = z.object({
+export const itemInputSchema = z.strictObject({
   name: z.string().min(1),
   url: z.string().optional(),
   description: z.string().transform(spaceWords).nullable().optional(),
@@ -100,20 +100,31 @@ export const itemInputSchema = z.object({
 });
 export type ItemInput = z.infer<typeof itemInputSchema>;
 
-export const digestInputSchema = z.object({
-  id: z.string().min(1).optional(),
-  feed: z.string().min(1),
-  title: z.string().min(1),
-  period: periodSchema.optional(),
-  generated_at: z.string().optional(),
-  source: sourceSchema.optional(),
-  outline_doc_id: z.string().optional(),
-  // How many entries each place gave in this period, 0 included. A place that
-  // failed is left out, so that coverage shows it as not done.
-  fetched: z.array(z.strictObject({ via: slug, count: z.int().min(0) })).optional(),
-  topics: z.array(topicInputSchema).default([]),
-  items: z.array(itemInputSchema).default([]),
-});
+export const digestInputSchema = z
+  .strictObject({
+    id: z.string().min(1).optional(),
+    feed: z.string().min(1),
+    title: z.string().min(1),
+    period: periodSchema.optional(),
+    generated_at: z.string().optional(),
+    source: sourceSchema.optional(),
+    outline_doc_id: z.string().optional(),
+    // How many entries each place gave in this period, 0 included. A place that
+    // failed is left out, so that coverage shows it as not done. Without the
+    // field, a digest registered before keeps its counts.
+    fetched: z.array(z.strictObject({ via: slug, count: z.int().min(0) })).optional(),
+    // Required: topics left out are removed from a digest registered before.
+    topics: z.array(topicInputSchema),
+    items: z.array(itemInputSchema).default([]),
+  })
+  .refine((d) => !d.fetched || (d.period?.start && d.period.end), {
+    path: ["period"],
+    message: "fetched needs the start and end of the period",
+  })
+  .refine((d) => new Set(d.fetched?.map((f) => f.via)).size === (d.fetched?.length ?? 0), {
+    path: ["fetched"],
+    message: "each via may appear once",
+  });
 export type DigestInput = z.infer<typeof digestInputSchema>;
 export type MarkdownDigestInput = Omit<DigestInput, "topics"> & { topics: MarkdownTopicInput[] };
 
@@ -121,7 +132,7 @@ export const coverageRangeSchema = z
   .object({ from: z.iso.date(), to: z.iso.date() })
   .refine((r) => r.from <= r.to, "from must not be after to")
   .refine(
-    (r) => Date.parse(r.to) - Date.parse(r.from) <= 366 * 24 * 60 * 60 * 1000,
+    (r) => Date.parse(r.to) - Date.parse(r.from) < 366 * 24 * 60 * 60 * 1000,
     "at most 366 days",
   );
 
@@ -134,7 +145,10 @@ export const triagePatchSchema = z.object({
 export type TriagePatch = z.infer<typeof triagePatchSchema>;
 
 export const tagsPutSchema = z.object({
-  tags: z.array(z.string().min(1)).max(50),
+  tags: z
+    .array(z.string().min(1))
+    .max(50)
+    .transform((tags) => [...new Set(tags)]),
 });
 export type TagsPut = z.infer<typeof tagsPutSchema>;
 

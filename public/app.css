@@ -288,7 +288,7 @@ progress::-moz-progress-bar {
   font-size: 13px;
   white-space: nowrap;
 }
-.chip[aria-pressed="true"] .cat {
+.check:has(:checked) .cat {
   color: inherit;
 }
 .chip:has(:focus-visible) {

@@ -1,7 +1,9 @@
-const HOST = /^(?=.{1,253}$)[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
+// The last part starts with a letter: 192.168.0.1 is not looked up.
+const HOST = /^(?=.{1,253}$)([a-z0-9-]+\.)+[a-z][a-z0-9-]*$/i;
 
-// The server asks one fixed service for the icon: the visitor's browser never
-// contacts the sites, and a host taken from feed data cannot aim the request.
+// Asks one fixed service, so a host taken from feed data cannot aim the request.
+// Google learns the names of the sites in the feeds, but not who reads them: the
+// browser asks only this server.
 export async function favicon(
   host: string,
   get: (url: string) => Promise<Response> = (url) =>
@@ -21,5 +23,8 @@ export async function favicon(
   } catch {
     // Unreachable or too slow: the page still works without the icon.
   }
-  return new Response("no icon", { status: 502 });
+  return new Response("no icon", {
+    status: 502,
+    headers: { "cache-control": "private, max-age=3600" },
+  });
 }

@@ -1,19 +1,26 @@
 import { z } from "zod";
 import { spaceWords } from "./spacing.ts";
 
+// Spaces do not count: kiwame adds some itself, and a text it has stored must
+// stay valid when it is registered again.
+const text = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .refine((s) => s.replaceAll(" ", "").length <= max, `at most ${max} characters`)
+    .transform(spaceWords);
+
 // One sentence on one line, so headings and bullet lists cannot get in.
 const line = z
   .string()
-  .trim()
-  .min(1)
-  .max(100)
   .regex(/^[^\r\n]*$/, "must be a single line")
-  .transform(spaceWords);
+  .pipe(text(100));
 const lines = z.tuple([line], line);
 
 const question = z.strictObject({
   question: line,
-  answer: z.string().trim().min(1).max(200).transform(spaceWords).optional(),
+  answer: text(200).optional(),
 });
 export const slug = z
   .string()

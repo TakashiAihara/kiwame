@@ -10,7 +10,6 @@ import botSvg from "lucide-static/icons/bot.svg" with { type: "text" };
 import checkSvg from "lucide-static/icons/check.svg" with { type: "text" };
 import chevronLeftSvg from "lucide-static/icons/chevron-left.svg" with { type: "text" };
 import chevronRightSvg from "lucide-static/icons/chevron-right.svg" with { type: "text" };
-import chevronsLeftSvg from "lucide-static/icons/chevrons-left.svg" with { type: "text" };
 import circleQuestionMarkSvg from "lucide-static/icons/circle-question-mark.svg" with { type: "text" };
 import clockSvg from "lucide-static/icons/clock.svg" with { type: "text" };
 import eyeSvg from "lucide-static/icons/eye.svg" with { type: "text" };
@@ -52,7 +51,6 @@ const ICONS = {
   check: checkSvg,
   "chevron-left": chevronLeftSvg,
   "chevron-right": chevronRightSvg,
-  "chevrons-left": chevronsLeftSvg,
   "circle-question-mark": circleQuestionMarkSvg,
   clock: clockSvg,
   eye: eyeSvg,

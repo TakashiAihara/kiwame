@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { loadConfig, type Config } from "./config.ts";
-import { openDb } from "./db.ts";
+import { nowIso, openDb } from "./db.ts";
 import { createApi, type ApiEnv } from "./api.ts";
 import { getTopics, search } from "./store.ts";
 import { listItems, type ItemFilter } from "./item-list.ts";
@@ -53,7 +53,8 @@ app.use("*", async (c, next) => {
   ) {
     return next();
   }
-  if (c.req.path.startsWith("/api/")) {
+  // htmx would follow a redirect and put nothing where the list was.
+  if (c.req.path.startsWith("/api/") || c.req.header("hx-request") === "true") {
     return c.json({ error: "unauthorized" }, 401);
   }
   return c.redirect("/login");
@@ -112,6 +113,7 @@ const TOPICS_PER_PAGE = 100;
 const ITEMS_PER_PAGE = 200;
 const SORT_COOKIE = "kiwame_sort";
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 // What both lists take from the address.
 function rangeOf(c: Context<ApiEnv>) {
@@ -134,6 +136,7 @@ app.get("/", (c) => {
     categories: c.req.queries("category") ?? [],
     // The form sends a hidden 0 before the checkbox's 1, so the last one counts.
     unread: (c.req.queries("unread")?.at(-1) ?? "1") === "1",
+    since: c.req.queries("since")?.find((v) => TIME.test(v)) ?? nowIso(),
     sort: [asked, getCookie(c, SORT_COOKIE)].find(isTopicSort) ?? "total",
     limit: TOPICS_PER_PAGE,
   };

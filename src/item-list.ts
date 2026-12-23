@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { registeredOn } from "./store.ts";
-import { FEED_VIA, feedsOf } from "./via.ts";
+import { feedsOf, viasOf } from "./via.ts";
 
 // In the order they appear within a day.
 export const ITEM_SECTIONS = [
@@ -89,7 +89,7 @@ export function listItems(db: Database, filter: ItemFilter): ItemList {
     .all(...params, ...filter.sections, filter.limit + before + 1, filter.offset - before)
     .map(({ via, feed, ...row }) => ({
       ...row,
-      vias: via ? (JSON.parse(via) as string[]) : [FEED_VIA[feed] ?? feed],
+      vias: via ? (JSON.parse(via) as string[]) : viasOf(feed, null),
     }));
   return {
     items: rows.slice(before, before + filter.limit),
@@ -97,7 +97,8 @@ export function listItems(db: Database, filter: ItemFilter): ItemList {
     hasMore: rows.length > before + filter.limit,
     sections: ITEM_SECTIONS.flatMap((section) => {
       const count = counts.get(section);
-      return count ? [{ section, count }] : [];
+      // A chosen section stays listed at zero: its chip is the way to unchoose it.
+      return count || filter.sections.includes(section) ? [{ section, count: count ?? 0 }] : [];
     }),
   };
 }

@@ -37,3 +37,10 @@ export const viaSite = (via: string): string => VIA_SITE[via] ?? "";
 export function feedsOf(via: string): string[] {
   return Object.keys(FEED_VIA).filter((feed) => FEED_VIA[feed] === via);
 }
+
+export function viasOf(
+  feed: string,
+  page: { sources: readonly { via: readonly string[] }[] } | null,
+): string[] {
+  return page ? [...new Set(page.sources.flatMap((s) => s.via))] : [FEED_VIA[feed] ?? feed];
+}

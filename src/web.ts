@@ -5,7 +5,7 @@ import { icon, ICON_SPRITE, type IconName } from "./icons.ts";
 import { NEXT_LABEL, publishedOn, totalScore, type Page } from "./page.ts";
 import { TOPIC_SORTS, type TopicFilter, type TopicList, type TopicSort } from "./topic-list.ts";
 import type { ItemFilter, ItemList, SeenItem } from "./item-list.ts";
-import { FEED_VIA, viaLabel, viaSite } from "./via.ts";
+import { viaLabel, viasOf, viaSite } from "./via.ts";
 import { renderRadar } from "./radar.ts";
 import type { DocumentDetail, SearchHit, SuggestionRow, TopicDetail } from "./store.ts";
 
@@ -23,6 +23,10 @@ export const HEAD_COMMON = `<link rel="icon" href="data:image/svg+xml,${encodeUR
 
 const HEADER_SEARCH = `<input type="search" name="q" placeholder="話題・項目を検索" aria-label="検索">`;
 
+// Going back reloads the page: app.js holds elements that a restored copy of
+// the body would replace.
+const HTMX_CONFIG = JSON.stringify({ historyCacheSize: 0, refreshOnHistoryMiss: true });
+
 function navLink(href: string, name: IconName, label: string, current: string): string {
   return `<a href="${href}" title="${label}"${href === current ? ' aria-current="page"' : ""}>${icon(name)}<span>${label}</span></a>`;
 }
@@ -38,6 +42,7 @@ function layout(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)} — kiwame</title>
+<meta name="htmx-config" content='${HTMX_CONFIG}'>
 ${HEAD_COMMON}
 <script src="/static/htmx.min.js" defer></script>
 <script src="/static/app.js" defer></script>
@@ -54,7 +59,7 @@ ${ICON_SPRITE}
   <form class="header-search" action="/search" method="get" role="search">
     ${searchInput}
   </form>
-  <button type="button" class="icon-btn" id="theme-toggle">${icon("sun", "when-dark")}${icon("moon", "when-light")}</button>
+  <button type="button" class="icon-btn" id="theme-toggle" aria-label="明暗を切り替える">${icon("sun", "when-dark")}${icon("moon", "when-light")}</button>
 </header>
 <main class="container">
 ${body}
@@ -165,7 +170,9 @@ export function renderTriage(t: TopicView | TopicDetail, oob = true): string {
 
 function renderNoteForms(t: TopicView): string {
   const s = triageState(t);
-  const autosave = `hx-trigger="input changed delay:800ms, change" hx-target="#triage-${t.id}" hx-swap="outerHTML"`;
+  // Swaps only the mark and tags sent along out of band: replacing the buttons
+  // could drop a click made while the text was being saved.
+  const autosave = `hx-trigger="input changed delay:800ms, change" hx-swap="none"`;
   return `<div class="note-forms">
   <input type="text" name="comment" placeholder="コメント (自動で保存)" aria-label="コメント" value="${escapeHtml(s.comment)}" hx-patch="/api/v1/topics/${t.id}/triage" ${autosave}>
   <input type="text" name="tags" placeholder="自分のタグ (カンマ区切り、自動で保存)" aria-label="自分のタグ" value="${escapeHtml(s.tags.join(", "))}" hx-put="/api/v1/topics/${t.id}/tags" ${autosave}>
@@ -184,12 +191,14 @@ export function renderSuggestions(
   const statusButton = (
     s: SuggestionRow,
     status: string,
+    name: string,
     cls: string,
     label: string,
     title: string,
   ) =>
-    `<button type="button" id="${cls}-${s.id}" class="${cls}" aria-label="${title}" title="${title}" hx-post="/api/v1/suggestions/${s.id}/result" hx-vals='{"status":"${status}"}' ${target}>${label}</button>`;
-  const dismiss = (s: SuggestionRow) => statusButton(s, "dismissed", "dismiss", icon("x"), "消す");
+    `<button type="button" id="${name}-${s.id}" class="${cls}" aria-label="${title}" title="${title}" hx-post="/api/v1/suggestions/${s.id}/result" hx-vals='{"status":"${status}"}' ${target}>${label}</button>`;
+  const dismiss = (s: SuggestionRow) =>
+    statusButton(s, "dismissed", "dismiss", "dismiss", icon("x"), "消す");
 
   if (kind === "task") {
     if (shown.length === 0) return `<section id="${id}" hidden></section>`;
@@ -197,8 +206,8 @@ export function renderSuggestions(
       .map((s) => {
         const picked = s.status !== "candidate";
         const pick = picked
-          ? statusButton(s, "candidate", "pick on", icon("check"), "選ぶのをやめる")
-          : statusButton(s, "dispatched", "pick", icon("plus"), "タスクとして選ぶ");
+          ? statusButton(s, "candidate", "pick", "pick on", icon("check"), "選ぶのをやめる")
+          : statusButton(s, "dispatched", "pick", "pick", icon("plus"), "タスクとして選ぶ");
         return `<li><span>${escapeHtml(s.title)}</span>${pick}${dismiss(s)}</li>`;
       })
       .join("\n");
@@ -287,11 +296,6 @@ function renderRow(t: TopicView, sort: TopicSort): string {
 </a>`;
 }
 
-function viasOf(t: TopicView): string[] {
-  const vias = t.page?.sources.flatMap((s) => s.via) ?? [FEED_VIA[t.feed] ?? t.feed];
-  return [...new Set(vias)];
-}
-
 function viaBadge(via: string): string {
   return `<span class="via">${siteIcon(viaSite(via))}${escapeHtml(viaLabel(via))}</span>`;
 }
@@ -302,7 +306,7 @@ function renderOrigin(t: TopicView): string {
     published ? `<span>公開日 <time>${published}</time></span>` : "",
     `<span>登録日 <time>${t.registered_on}</time></span>`,
     t.page ? `<span title="登録モデル">${icon("bot")} ${escapeHtml(t.page.model)}</span>` : "",
-    ...viasOf(t).map(viaBadge),
+    ...viasOf(t.feed, t.page).map(viaBadge),
   ].join("");
 }
 
@@ -393,6 +397,9 @@ export function renderTopic(t: TopicView): string {
 </article>`;
 }
 
+// app.js marks a date field while it is being typed in.
+const FILTER_TRIGGER = "change[!event.target.dataset.typing]";
+
 function renderOption(value: string, label: string, selected: boolean): string {
   return `<option value="${escapeHtml(value)}"${selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
 }
@@ -419,7 +426,7 @@ function renderTopicToolbar(view: TopicsView): string {
     ({ category, count }, i) =>
       `<label class="chip check"><input type="checkbox" id="category-${i}" name="category" value="${escapeHtml(category)}" aria-label="${escapeHtml(category || "区分なし")}"${filter.categories.includes(category) ? " checked" : ""}>${categoryIcon(category)}${count}</label>`,
   );
-  return `<form class="toolbar" id="topic-toolbar" action="/" hx-get="/" hx-trigger="change" hx-target="#topic-rows" hx-select="#topic-rows" hx-swap="outerHTML" hx-select-oob="#topic-toolbar" hx-push-url="true">
+  return `<form class="toolbar" id="topic-toolbar" action="/" hx-get="/" hx-trigger="${FILTER_TRIGGER}" hx-target="#topic-rows" hx-select="#topic-rows" hx-swap="outerHTML" hx-select-oob="#topic-toolbar" hx-push-url="true">
   <span class="toolbar-progress"><span id="left-count" title="未読 / 全部">${icon("mail")}<b data-left>${list.unread}</b> / ${list.total}</span>
     <progress id="done-bar" max="${Math.max(list.total, 1)}" value="${list.total - list.unread}" aria-label="既読"></progress></span>
   <span class="chips">
@@ -440,7 +447,7 @@ function renderTopicToolbar(view: TopicsView): string {
       <li><kbd>Enter</kbd> くわしく</li>
       <li><kbd>1</kbd>–<kbd>5</kbd> 評価して次へ</li>
       <li><kbd>t</kbd> タスク</li>
-      <li><kbd>r</kbd> 未読に戻す</li>
+      <li><kbd>r</kbd> 既読 / 未読</li>
       <li><kbd>c</kbd> コメント</li>
       <li><kbd>q</kbd> 質問</li>
     </ul>
@@ -456,6 +463,7 @@ function renderMoreRows({ list, filter }: TopicsView): string {
     sort: filter.sort,
     offset: String(filter.offset + filter.limit),
   });
+  if (filter.since) query.set("since", filter.since);
   if (filter.via) query.set("via", filter.via);
   if (filter.from) query.set("from", filter.from);
   if (filter.to) query.set("to", filter.to);
@@ -477,7 +485,7 @@ export function renderTopicsPage(view: TopicsView): string {
 </div>
 <div class="panes">
   <nav class="topic-list" aria-label="話題">
-    <div id="topic-rows">${list.topics.map((t) => renderRow(t, filter.sort)).join("\n") || `<p class="empty">条件に合う話題がありません</p>`}${renderMoreRows(view)}</div>
+    <div id="topic-rows">${list.topics.map((t) => renderRow(t, filter.sort)).join("\n") || (filter.offset > 0 ? "" : `<p class="empty">条件に合う話題がありません</p>`)}${renderMoreRows(view)}</div>
   </nav>
   <div class="reader" id="reader"></div>
 </div>`;
@@ -549,7 +557,7 @@ export function renderItemsPage(view: ItemsView): string {
       `<label class="chip check" title="${escapeHtml(section)}"><input type="checkbox" id="section-${i}" name="section" value="${escapeHtml(section)}" aria-label="${escapeHtml(section)}"${filter.sections.includes(section) ? " checked" : ""}>${sectionIcon(section)}${count}</label>`,
   );
   const body = `<h1 class="sr-only">見かけたもの</h1>
-<form class="toolbar" id="item-toolbar" action="/items" hx-get="/items" hx-trigger="change" hx-target="#item-rows" hx-select="#item-rows" hx-swap="outerHTML" hx-select-oob="#item-toolbar" hx-push-url="true">
+<form class="toolbar" id="item-toolbar" action="/items" hx-get="/items" hx-trigger="${FILTER_TRIGGER}" hx-target="#item-rows" hx-select="#item-rows" hx-swap="outerHTML" hx-select-oob="#item-toolbar" hx-push-url="true">
   <span class="chips">${chips.join("\n")}</span>
   ${renderViaSelect(vias, filter.via)}
   ${renderDateRange(filter)}
@@ -575,8 +583,7 @@ ${hits
         : url
           ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(h.heading)}</a>`
           : escapeHtml(h.heading);
-    const via = FEED_VIA[h.feed];
-    const meta = [via ? viaLabel(via) : "", h.period_end ?? ""].filter(Boolean).join(" · ");
+    const meta = [h.vias.map(viaLabel).join("、"), h.period_end ?? ""].filter(Boolean).join(" · ");
     return `<li class="hit">
   <span class="hit-kind kind-${h.kind}" title="${kindLabel}">${icon(h.kind === "topic" ? "file-text" : "link")}<span class="sr-only">${kindLabel}</span></span>
   <div class="hit-body">

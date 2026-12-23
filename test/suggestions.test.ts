@@ -43,9 +43,36 @@ test("republishing keeps the status and answer already stored and adds only new 
   const after = await list();
   expect(after.map((s: any) => [s.title, s.status, s.answer])).toEqual([
     ["do it", "dispatched", null],
-    ["why?", "candidate", "better"],
+    ["why?", "done", "better"],
     ["more", "candidate", null],
   ]);
+});
+
+test("a republish answers a waiting question and drops the author's unused wording", async () => {
+  const { send, list } = setup();
+  await send("/digests", digest(topic("a", { questions: [{ question: "why?" }] })));
+  await send(`/topics/${(await list())[0].topic_id}/suggestions`, { title: "mine" });
+
+  await send(
+    "/digests",
+    digest(topic("a", { tasks: ["reworded"], questions: [{ question: "why?", answer: "now" }] })),
+  );
+  expect((await list()).map((s: any) => [s.title, s.answer])).toEqual([
+    ["why?", "now"],
+    ["mine", null],
+    ["reworded", null],
+  ]);
+});
+
+test("a repeated tag is stored once", async () => {
+  const { app, send, list } = setup();
+  await send("/digests", digest(topic("a")));
+  const res = await app.request(`/topics/${(await list())[0].topic_id}/tags`, {
+    method: "PUT",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "tags=ai, ai",
+  });
+  expect(await res.json()).toEqual({ tags: ["ai"] });
 });
 
 test("the person's question waits, with its topic, until an answer is written back", async () => {
@@ -71,16 +98,46 @@ test("the person's question waits, with its topic, until an answer is written ba
 
 test("a topic dropped from a republish stays only when the person used it", async () => {
   const { app, send, list } = setup();
-  await send("/digests", digest(topic("keep"), topic("asked"), topic("picked"), topic("unused")));
+  await send(
+    "/digests",
+    digest(topic("keep"), topic("asked"), topic("picked"), topic("answered"), topic("unused")),
+  );
   const picked = (await list()).find((s: any) => s.heading === "picked");
   await send(`/suggestions/${picked.id}/result`, { status: "dispatched" });
+  const answered = (await list()).find(
+    (s: any) => s.heading === "answered" && s.kind === "question",
+  );
+  await send(`/suggestions/${answered.id}/result`, { answer: "later" });
   const asked = (await list()).find((s: any) => s.heading === "asked");
   await send(`/topics/${asked.topic_id}/suggestions`, { title: "mine" });
 
   const { body } = await send("/digests", digest(topic("keep")));
   const res = await app.request(`/digests/${body.document_id}`);
   const { document } = (await res.json()) as { document: { topics: { topic_key: string }[] } };
-  expect(document.topics.map((t) => t.topic_key).sort()).toEqual(["asked", "keep", "picked"]);
+  expect(document.topics.map((t) => t.topic_key).sort()).toEqual([
+    "answered",
+    "asked",
+    "keep",
+    "picked",
+  ]);
+});
+
+test("search finds the person's question and the later answer, not the replaced one", async () => {
+  const { app, send, list } = setup();
+  await send(
+    "/digests",
+    digest(topic("a", { questions: [{ question: "q", answer: "original" }] })),
+  );
+  const question = (await list()).find((s: any) => s.kind === "question");
+  await send(`/suggestions/${question.id}/result`, { answer: "corrected giraffe" });
+  await send(`/topics/${question.topic_id}/suggestions`, { title: "zebra question" });
+  const hits = async (q: string) => {
+    const body = (await (await app.request(`/search?q=${q}`)).json()) as { hits: any[] };
+    return body.hits.map((h) => h.snippet);
+  };
+  expect(await hits("giraffe")).toEqual(["corrected giraffe"]);
+  expect(await hits("zebra")).toEqual(["zebra question"]);
+  expect(await hits("original")).toEqual([]);
 });
 
 test("bad input is refused and unknown ids are 404", async () => {

@@ -213,7 +213,7 @@ program
   .command("result")
   .description("Write back an answer or a new status for one suggestion")
   .argument("<id>", "suggestion id")
-  .option("--answer <text>", "answer text (markdown)")
+  .option("--answer <text>", "answer as plain text")
   .option("--status <status>", "candidate, dispatched, done or dismissed")
   .action(async (id: string, o: { answer?: string; status?: string }, cmd: Command) => {
     const result = await apiFetch(opts(cmd), `/suggestions/${encodeURIComponent(id)}/result`, {

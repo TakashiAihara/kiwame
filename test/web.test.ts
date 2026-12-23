@@ -35,10 +35,8 @@ test("splitSections drops heading emoji and keeps text before the first heading"
 });
 
 test("a source section is dropped only when every link is a structured source", () => {
-  expect(topic(`#### 📎 出典\n\n* [A](${URL_A})\n`)).not.toContain("<h3>出典</h3>");
-  expect(topic("#### 📎 出典\n\n* [B](https://b.example.com)\n")).toContain(
-    "https://b.example.com",
-  );
+  expect(topic(`#### 📎 出典\n\n* [A](${URL_A})\n`)).not.toContain("出典</h3>");
+  expect(topic("#### 📎 出典\n\n* [B](https://b.example.com)\n")).toContain("出典</h3>");
 });
 
 test("a section with an unknown title is still shown", () => {

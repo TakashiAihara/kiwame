@@ -69,21 +69,31 @@ function updateCounts() {
 
 // ---- picking a topic ----
 
+// How often the reader has rated or marked each topic by hand, so that an
+// automatic mark answered late does not paint over what they chose since.
+const handled = new Map();
+const marking = new Set();
+
 // Marks without an htmx swap: a swap here could replace a star button while
 // its own request is in flight and drop the answer.
 async function markRead(id) {
   const topic = await load(id);
-  if (!topic || !isUnread(topic.querySelector(".triage"))) return;
+  if (!topic || marking.has(id) || !isUnread(topic.querySelector(".triage"))) return;
 
+  marking.add(id);
+  const before = handled.get(id);
   const response = await fetch(`/api/v1/topics/${id}/triage`, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ read: true }),
   }).catch(() => null);
+  marking.delete(id);
   if (!response?.ok) {
     showSaveError("既読を保存できませんでした。ページを再読み込みしてください。");
     return;
   }
+
+  if (handled.get(id) !== before) return;
 
   topic.querySelector(".triage").dataset.untriaged = "false";
   const mark = rowOf(id)?.querySelector(".mark");
@@ -92,17 +102,19 @@ async function markRead(id) {
   button.classList.add("on");
   button.setAttribute("aria-pressed", "true");
   button.setAttribute("hx-vals", '{"read":false}');
+  button.title = "未読に戻す";
+  button.setAttribute("aria-label", button.title);
   noteUnread(id, false);
 }
 
-// The first topic appears without being picked, so it counts as read only
-// once the reader moves on from it.
+// The first topic appears without being picked, so it counts as read only when
+// the reader steps on from it. Picking another row says nothing about it, and
+// on a phone it is not even on the screen.
 let shownUnpicked = null;
 
 function show(id, picked = true) {
   const previous = currentId;
   currentId = id;
-  if (shownUnpicked && picked) markRead(shownUnpicked);
   shownUnpicked = picked ? null : id;
   if (picked && previous !== id) markRead(id);
 
@@ -137,6 +149,7 @@ function step(delta) {
   const next = index < 0 ? all[0] : all[index + delta];
   if (!next) return;
 
+  if (shownUnpicked && !handled.has(shownUnpicked)) markRead(shownUnpicked);
   history.replaceState(history.state, "", next.hash);
   showFromHash();
   load(idOf(next)).then((topic) => {
@@ -156,9 +169,15 @@ function onNewList() {
   if (currentId && topicOf(currentId)) topicOf(currentId).hidden = true;
   currentId = null;
   shownUnpicked = null;
+  updateCounts();
   const first = rows()[0];
   if (first) show(idOf(first), false);
 }
+
+document.addEventListener("htmx:beforeRequest", (event) => {
+  const id = event.target.closest?.(".triage")?.id.slice("triage-".length);
+  if (id) handled.set(id, (handled.get(id) ?? 0) + 1);
+});
 
 document.addEventListener("htmx:afterSettle", (event) => {
   const triage = event.target.closest?.(".triage");
@@ -186,6 +205,8 @@ document.addEventListener("keydown", async (event) => {
 
   event.preventDefault();
   const rates = /^[1-5]$/.test(event.key);
+  // The rating itself takes the topic off the unread list.
+  if (rates) handled.set(id, (handled.get(id) ?? 0) + 1);
   // Move on at once; the rating goes to the topic that was open.
   if (rates) step(1);
   const topic = await load(id);
@@ -231,23 +252,47 @@ labelTheme();
 
 const saveError = document.getElementById("save-error");
 
-function showSaveError(message) {
+// The address whose request failed: only its own success clears the message.
+let failedPath = null;
+
+function showSaveError(message, path = null) {
+  failedPath = path;
   saveError.textContent = message;
   saveError.hidden = false;
 }
 
-document.addEventListener("htmx:afterRequest", (event) => {
-  if (event.detail.successful) saveError.hidden = true;
+document.addEventListener("htmx:afterRequest", ({ detail }) => {
+  if (detail.successful && detail.requestConfig.path === failedPath) saveError.hidden = true;
 });
-document.addEventListener("htmx:sendError", () => {
-  showSaveError("サーバーに届きませんでした。直前の操作は保存されていません。");
+document.addEventListener("htmx:sendError", ({ detail }) => {
+  showSaveError(
+    "サーバーに届きませんでした。直前の操作は保存されていません。",
+    detail.requestConfig.path,
+  );
 });
 document.addEventListener("htmx:responseError", (event) => {
   showSaveError(
     event.detail.xhr.status === 401
       ? "ログインが切れています。直前の操作は保存されていません。ページを再読み込みしてください。"
       : `エラー (${event.detail.xhr.status}) のため、直前の操作は反映されていません。`,
+    event.detail.requestConfig.path,
   );
+});
+
+// ---- date filter ----
+
+// While a date is typed, the browser reports a change for every digit that
+// makes some valid date. Wait until the field is left; a date picked from the
+// calendar applies at once.
+document.addEventListener("keydown", (event) => {
+  if (event.target.type === "date" && event.key !== "Tab") event.target.dataset.typing = "true";
+});
+document.addEventListener("focusout", (event) => {
+  if (!event.target.dataset?.typing) return;
+  delete event.target.dataset.typing;
+  if (event.target.value !== event.target.defaultValue) {
+    event.target.dispatchEvent(new Event("change", { bubbles: true }));
+  }
 });
 
 // Last, because opening a topic from a link already saves its read mark.

@@ -11,6 +11,13 @@ test.each([
   ["約10 GB、SNS 10個", "約10 GB、SNS 10個"],
   ["コストを約25%削減、2段階", "コストを約25%削減、2段階"],
   ["Claude Codeのスキルを9か月で30本", "Claude Code のスキルを9か月で30本"],
+  ["Tシャツ、C言語、X線", "Tシャツ、C言語、X線"],
+  ["Xで話題のGo言語", "X で話題の Go 言語"],
+  [
+    "https://ja.example.org/wiki/日本語Linuxを見る",
+    "https://ja.example.org/wiki/日本語Linuxを見る",
+  ],
+  ["次は`grep 日本語foo`と`ls`を使う", "次は `grep 日本語foo` と `ls` を使う"],
 ])("%s", (input, expected) => {
   expect(spaceWords(input)).toBe(expected);
   expect(spaceWords(expected)).toBe(expected);

@@ -46,33 +46,20 @@ export function upsertDigest(db: Database, input: DigestInput): UpsertResult {
     .get(naturalId);
   const documentId = byId?.id ?? byNatural?.id ?? input.id ?? naturalId;
 
-  let created = false;
-  const existing = db
-    .query<{ id: string }, [string]>("SELECT id FROM documents WHERE id = ?")
-    .get(documentId);
-  if (existing) {
-    db.query(
-      `UPDATE documents SET
-        feed = ?, title = ?, period_label = ?, period_start = ?, period_end = ?,
-        source = ?, outline_doc_id = ?, generated_at = ?, updated_at = ?
-       WHERE id = ?`,
-    ).run(
-      input.feed,
-      input.title,
-      input.period?.label ?? null,
-      input.period?.start ?? null,
-      input.period?.end ?? null,
-      source,
-      input.outline_doc_id ?? null,
-      input.generated_at ?? null,
-      now,
-      documentId,
-    );
-  } else {
+  // One transaction, so that a failed registration leaves no trace: a day whose
+  // `fetched` is stored counts as researched.
+  return db.transaction(() => {
+    const created = !(byId ?? byNatural);
     db.query(
       `INSERT INTO documents
-        (id, feed, title, period_label, period_start, period_end, source, outline_doc_id, generated_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, feed, title, period_label, period_start, period_end, source, outline_doc_id, generated_at, fetched, created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)
+       ON CONFLICT(id) DO UPDATE SET
+         feed = excluded.feed, title = excluded.title, period_label = excluded.period_label,
+         period_start = excluded.period_start, period_end = excluded.period_end,
+         source = excluded.source, outline_doc_id = excluded.outline_doc_id,
+         generated_at = excluded.generated_at,
+         fetched = COALESCE(excluded.fetched, fetched), updated_at = excluded.updated_at`,
     ).run(
       documentId,
       input.feed,
@@ -83,18 +70,10 @@ export function upsertDigest(db: Database, input: DigestInput): UpsertResult {
       source,
       input.outline_doc_id ?? null,
       input.generated_at ?? null,
-      now,
+      input.fetched ? JSON.stringify(input.fetched) : null,
       now,
     );
-    created = true;
-  }
 
-  db.query("UPDATE documents SET fetched = ? WHERE id = ?").run(
-    input.fetched ? JSON.stringify(input.fetched) : null,
-    documentId,
-  );
-
-  const result = db.transaction(() => {
     const existingTopics = new Map<string, number>(
       db
         .query<{ topic_key: string; id: number }, [string]>(
@@ -128,8 +107,21 @@ export function upsertDigest(db: Database, input: DigestInput): UpsertResult {
        VALUES (?, ?, ?, ?, ?, ?)`,
     );
 
-    // Republishing only adds suggestions, so statuses the user set and answers
-    // written later survive.
+    // Republishing replaces the author's suggestions but never one the person
+    // or a later answer has touched: those have left the status "candidate".
+    const untouched = `topic_id = ?1 AND status = 'candidate'
+      AND json_extract(payload, '$.by') IS NOT 'user'`;
+    const dropSuggestions = db.query(
+      `DELETE FROM suggestions WHERE ${untouched}
+       AND NOT EXISTS (
+         SELECT 1 FROM json_each(?2) n
+         WHERE n.value ->> 'kind' = suggestions.kind AND n.value ->> 'title' = suggestions.title
+       )`,
+    );
+    const answerSuggestion = db.query(
+      `UPDATE suggestions SET answer = ?4, updated_at = ?5
+       WHERE topic_id = ?1 AND kind = ?2 AND title = ?3 AND status = 'candidate' AND ?4 IS NOT NULL`,
+    );
     const insertSuggestion = db.query(
       `INSERT INTO suggestions (topic_id, kind, title, answer, created_at, updated_at)
        SELECT ?1, ?2, ?3, ?4, ?5, ?5
@@ -164,10 +156,19 @@ export function upsertDigest(db: Database, input: DigestInput): UpsertResult {
       markdown?.sources?.forEach((s, i) => {
         insertSource.run(topicId, s.title, s.url, s.kind ?? null, i);
       });
-      page?.tasks.forEach((task) => insertSuggestion.run(topicId, "task", task, null, now));
-      page?.questions.forEach((q) => {
-        insertSuggestion.run(topicId, "question", q.question, q.answer ?? null, now);
-      });
+      const suggestions = [
+        ...(page?.tasks ?? []).map((title) => ({ kind: "task", title, answer: null })),
+        ...(page?.questions ?? []).map((q) => ({
+          kind: "question",
+          title: q.question,
+          answer: q.answer ?? null,
+        })),
+      ];
+      dropSuggestions.run(topicId, JSON.stringify(suggestions));
+      for (const { kind, title, answer } of suggestions) {
+        answerSuggestion.run(topicId, kind, title, answer, now);
+        insertSuggestion.run(topicId, kind, title, answer, now);
+      }
       if (isNew && markdown?.triage) {
         insertTriage.run(
           topicId,
@@ -211,8 +212,12 @@ export function upsertDigest(db: Database, input: DigestInput): UpsertResult {
       );
     });
 
-    return { topicsUpserted, topicsRemoved, itemsUpserted: input.items.length };
+    return {
+      documentId,
+      created,
+      topicsUpserted,
+      topicsRemoved,
+      itemsUpserted: input.items.length,
+    };
   })();
-
-  return { documentId, created, ...result };
 }

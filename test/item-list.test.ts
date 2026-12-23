@@ -16,6 +16,7 @@ function setup() {
         title: end,
         source: "outline-import",
         period: { end },
+        topics: [],
         items,
       }),
     );

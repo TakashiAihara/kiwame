@@ -127,3 +127,7 @@ export function openDb(path: string): Database {
 export function nowIso(): string {
   return new Date().toISOString();
 }
+
+export function todayInJapan(): string {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(new Date());
+}

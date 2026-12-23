@@ -8,7 +8,9 @@ import { upsertDigest } from "../src/ingest.ts";
 import { digestInputSchema } from "../src/schema.ts";
 import { getDocument, search, setTopicTags } from "../src/store.ts";
 import { renderRadar } from "../src/radar.ts";
-import { renderTopic } from "../src/web.ts";
+import { listItems } from "../src/item-list.ts";
+import { listTopics } from "../src/topic-list.ts";
+import { renderItemsPage, renderSearchResults, renderTopic, renderTopicsPage } from "../src/web.ts";
 import { publishedOn, totalScore } from "../src/page.ts";
 import { page } from "./page.ts";
 
@@ -60,6 +62,7 @@ test("a page replaces the markdown of the same topic and stays searchable", () =
   expect(topic?.suggestions.map((s) => s.title)).toEqual(["do it", "why?"]);
   expect(search(db, "deep detail")).toHaveLength(1);
   expect(search(db, "questions")).toHaveLength(0);
+  expect(search(db, "some-model")).toHaveLength(0);
 });
 
 test("a page renders its fields as text under the label of its category", () => {
@@ -70,6 +73,45 @@ test("a page renders its fields as text under the label of its category", () => 
   expect(html).toMatch(/<h3>.*試し方<\/h3>/);
   expect(html).toContain("<li>run `x` &lt;b&gt;</li>");
   expect(html).toContain("careful");
+});
+
+test("text and links from feeds cannot become markup or scripts", () => {
+  const bad = '<img src=x onerror="x">';
+  const db = openDb(":memory:");
+  const { documentId } = upsertDigest(
+    db,
+    parse({
+      topic_key: "k",
+      heading: bad,
+      summary: bad,
+      body_md: bad,
+      sources: [{ title: bad, url: "javascript:alert(1)" }],
+      triage: { comment: bad },
+    }),
+  );
+  const filter = { categories: [], unread: false, sort: "total", limit: 9, offset: 0 } as const;
+  const topicsPage = renderTopicsPage({
+    filter: { ...filter, categories: [] },
+    list: listTopics(db, { ...filter, categories: [] }),
+    vias: [bad],
+  });
+  const item = { document_id: documentId, name: bad, url: "javascript:alert(1)", description: bad };
+  db.query("INSERT INTO items (document_id, name, url, description) VALUES (?, ?, ?, ?)").run(
+    ...(Object.values(item) as [string, string, string, string]),
+  );
+  const itemsFilter = { sections: [], limit: 9, offset: 0 };
+  const pages = [
+    renderTopic(getDocument(db, documentId)!.topics[0]!),
+    topicsPage,
+    renderSearchResults(search(db, "onerror")),
+    renderItemsPage({ filter: itemsFilter, list: listItems(db, itemsFilter), vias: [] }),
+  ];
+  for (const html of pages) {
+    expect(html).toContain("&lt;img");
+    expect(html).not.toContain("<img src=x");
+    expect(html).not.toContain("javascript:");
+  }
+  expect(search(db, "onerror")).toHaveLength(2);
 });
 
 test("a database from before pages opens and keeps its topics", () => {
@@ -125,6 +167,14 @@ test("answers and tags have a length limit, and answers get their spaces too", (
   expect(errorsOf(answered("a".repeat(201)))).toEqual(["topics.0.page.questions.0.answer"]);
   expect(errorsOf(page({ tags: ["a".repeat(30)] }))).toBeUndefined();
   expect(errorsOf(page({ tags: ["a".repeat(31)] }))).toEqual(["topics.0.page.tags.0"]);
+
+  // 100 characters that grow to 199 with spaces, and can be registered again.
+  const long = "漢A".repeat(33) + "漢A字";
+  const spaced = parse({ topic_key: "k", page: page({ heading: "のAA".repeat(33) }) }).topics[0];
+  const heading = spaced && "page" in spaced ? spaced.page.heading : "";
+  expect(heading.length).toBeGreaterThan(100);
+  expect(errorsOf(page({ heading }))).toBeUndefined();
+  expect(errorsOf(page({ heading: long + "x" }))).toBeUndefined();
 
   const [topic] = parse({ topic_key: "k", page: answered("GitHubで") }).topics;
   expect(topic && "page" in topic && topic.page.questions[0].answer).toBe("GitHub で");
