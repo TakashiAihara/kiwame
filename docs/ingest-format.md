@@ -40,6 +40,7 @@
 
 - `page` の型の正本は `src/page.ts` の `pageSchema`。欄の不足、知らない欄、改行、100 文字を超える行は 400 で拒否し、どの欄かを返す
 - `page` の `tags` は書いた側 (AI) のタグ。英小文字と数字をハイフンでつなぐ。ユーザーのタグは `PUT /topics/:id/tags` で別に持ち、再登録しても消えない
+- 英字を含む語と日本語の間の半角スペースは、登録のときに kiwame が入れる (`skills.shで` → `skills.sh で`)。数字だけの所 (`約9,100個`) と `sources` の題は変えない
 - `scores` は各 0〜20 の整数で、5 つの合計が総合 (100 点満点)。`urgency` 緊急度 (放っておくといつ困るか) / `importance` 重要度 (影響や効果の大きさ) / `relevance` 関連度 (読者が使っている物に当たるか) / `learning` 学び (長く使える知識か) / `improvement` 改善 (作業の進め方が良くなるか)。総合は送らない。kiwame が足し、一覧の既定の並びに使う
 - `tasks` と `questions` は suggestions に写し、選んだか・答えたかの状態をそこで持つ。`answer` を省いた質問は「回答待ち」になる
 - 古い形 (`heading` / `category` / `summary` / `body_md` / `sources` を topic に直接書く) も受ける。`publish-md` と `import-outline` が使っている

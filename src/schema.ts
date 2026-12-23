@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { pageSchema } from "./page.ts";
+import { spaceWords } from "./spacing.ts";
 
 export const KIND_VALUES = ["post", "article", "repo", "tool", "other"] as const;
 export const kindSchema = z.enum(KIND_VALUES);
@@ -43,7 +44,7 @@ export const questionInputSchema = z.object({ title: suggestionTitle });
 
 export const suggestionResultSchema = z
   .object({
-    answer: z.string().trim().min(1).optional(),
+    answer: z.string().trim().min(1).transform(spaceWords).optional(),
     status: z.enum(SUGGESTION_STATUSES).optional(),
   })
   .refine((r) => r.answer !== undefined || r.status !== undefined, "answer or status is required");

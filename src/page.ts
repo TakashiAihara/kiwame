@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { spaceWords } from "./spacing.ts";
 
 // One sentence on one line, so headings and bullet lists cannot get in.
 const line = z
@@ -6,12 +7,13 @@ const line = z
   .trim()
   .min(1)
   .max(100)
-  .regex(/^[^\r\n]*$/, "must be a single line");
+  .regex(/^[^\r\n]*$/, "must be a single line")
+  .transform(spaceWords);
 const lines = z.tuple([line], line);
 
 const question = z.strictObject({
   question: line,
-  answer: z.string().trim().min(1).max(200).optional(),
+  answer: z.string().trim().min(1).max(200).transform(spaceWords).optional(),
 });
 const source = z.strictObject({
   title: z.string().trim().min(1),
