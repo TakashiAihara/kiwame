@@ -25,15 +25,17 @@ class SafeRenderer extends Renderer {
   override image({ href, text }: Tokens.Image): string {
     const url = safeHref(href);
     const label = escapeHtml(spaceWords(text));
-    return url === null || this.inLink ? label : outLink(url, label || escapeHtml(url));
+    if (url === null) return label;
+    return this.inLink ? label || escapeUrl(url) : outLink(url, label || escapeUrl(url));
   }
 }
 
-// The parser leaves entities in an address as they were written.
+// The parser leaves an address's "&amp;" as it was written.
+const escapeUrl = (value: string) => escapeHtml(value.replaceAll("&amp;", "&"));
+
 function outLink(url: string, html: string, title?: string | null): string {
-  const attribute = (value: string) => escapeHtml(value.replaceAll("&amp;", "&"));
-  const tip = title ? ` title="${attribute(title)}"` : "";
-  return `<a href="${attribute(url)}"${tip} target="_blank" rel="noopener noreferrer">${html}</a>`;
+  const tip = title ? ` title="${escapeUrl(title)}"` : "";
+  return `<a href="${escapeUrl(url)}"${tip} target="_blank" rel="noopener noreferrer">${html}</a>`;
 }
 
 // Words get their spaces here, not when stored: only the parsed text says what

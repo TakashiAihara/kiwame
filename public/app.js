@@ -32,10 +32,13 @@ function load(id) {
       return topic;
     })
     .catch(() => {
-      showSaveError(
-        "話題を読み込めませんでした。もう一度選ぶか、ページを再読み込みしてください。",
-        `load-${id}`,
-      );
+      // The next topic is loaded ahead; its failure matters once it is opened.
+      if (id === currentId) {
+        showSaveError(
+          "話題を読み込めませんでした。別の話題を開いてから戻るか、ページを再読み込みしてください。",
+          `load-${id}`,
+        );
+      }
       return null;
     })
     .finally(() => loading.delete(id));
@@ -299,6 +302,8 @@ function retryMoreRows(element) {
 
   showSaveError("続きを読み込めませんでした。5 秒後にもう一度試します。", "more-rows");
   setTimeout(() => {
+    // Another filter was chosen meanwhile.
+    if (!element.isConnected) return;
     clearSaveError("more-rows");
     const again = element.cloneNode(true);
     element.replaceWith(again);
@@ -329,24 +334,24 @@ document.addEventListener("htmx:responseError", (event) => {
 // While a date is typed, the browser reports a change for every digit that
 // makes some valid date. Wait until the field is left; a date picked from the
 // calendar applies at once.
-function applyDate(field) {
-  if (!field.dataset?.typing) return;
-  delete field.dataset.typing;
-  if (field.value !== field.defaultValue) {
-    field.dispatchEvent(new Event("change", { bubbles: true }));
-  }
+function applyDates(form) {
+  const typed = [...form.querySelectorAll("[data-typing]")];
+  for (const field of typed) delete field.dataset.typing;
+  typed
+    .find((field) => field.value !== field.defaultValue)
+    ?.dispatchEvent(new Event("change", { bubbles: true }));
 }
 document.addEventListener("keydown", (event) => {
   if (event.target.type !== "date" || event.key === "Tab") return;
   if (event.key === "Enter") {
     event.preventDefault();
-    applyDate(event.target);
+    applyDates(event.target.form);
   } else event.target.dataset.typing = "true";
 });
-document.addEventListener("focusout", (event) => applyDate(event.target));
-// The answer to the first date must not replace the second while it is typed.
-document.addEventListener("htmx:oobBeforeSwap", (event) => {
-  if (event.detail.target.querySelector("[data-typing]")) event.detail.shouldSwap = false;
+// Going on to the other date, the two apply together: an answer to the first
+// alone would replace the second while it is typed.
+document.addEventListener("focusout", ({ target, relatedTarget }) => {
+  if (target.type === "date" && relatedTarget?.type !== "date") applyDates(target.form);
 });
 
 // Last, because opening a topic from a link already saves its read mark.

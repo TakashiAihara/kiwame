@@ -452,7 +452,7 @@ function renderTopicToolbar(view: TopicsView): string {
     ({ category, count }, i) =>
       `<label class="chip check"><input type="checkbox" id="category-${i}" name="category" value="${escapeHtml(category)}" aria-label="${escapeHtml(category || "区分なし")}"${filter.categories.includes(category) ? " checked" : ""}>${categoryIcon(category)}${count}</label>`,
   );
-  return `<form class="toolbar" id="topic-toolbar" action="/" hx-get="/" hx-trigger="${FILTER_TRIGGER}" hx-target="#topic-rows" hx-select="#topic-rows" hx-swap="outerHTML" hx-select-oob="#topic-toolbar" hx-push-url="true">
+  return `<form class="toolbar" id="topic-toolbar" action="/" hx-get="/" hx-sync="this:replace" hx-trigger="${FILTER_TRIGGER}" hx-target="#topic-rows" hx-select="#topic-rows" hx-swap="outerHTML" hx-select-oob="#topic-toolbar" hx-push-url="true">
   <span class="toolbar-progress"><span id="left-count" title="未読 / 全部">${icon("mail")}<b data-left>${list.unread}</b> / ${list.total}</span>
     <progress id="done-bar" max="${Math.max(list.total, 1)}" value="${list.total - list.unread}" aria-label="既読"></progress></span>
   <span class="chips">
@@ -688,7 +688,7 @@ export function renderItemsPage(view: ItemsView): string {
   const { list, filter, vias } = view;
   const { path, label, icon: name } = SEEN_PAGES[filter.kind];
   const body = `<h1 class="sr-only">${label}</h1>
-<form class="toolbar" id="item-toolbar" action="${path}" hx-get="${path}" hx-trigger="${FILTER_TRIGGER}" hx-target="#item-rows" hx-select="#item-rows" hx-swap="outerHTML" hx-select-oob="#item-toolbar" hx-push-url="true">
+<form class="toolbar" id="item-toolbar" action="${path}" hx-get="${path}" hx-sync="this:replace" hx-trigger="${FILTER_TRIGGER}" hx-target="#item-rows" hx-select="#item-rows" hx-swap="outerHTML" hx-select-oob="#item-toolbar" hx-push-url="true">
   <span class="seen-total" title="件数">${icon(name)}<b>${NUMBER.format(list.total)}</b></span>
   ${renderViaSelect(vias, filter.via)}
   ${renderDateRange(filter)}

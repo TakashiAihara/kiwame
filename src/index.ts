@@ -84,8 +84,8 @@ ${HEAD_COMMON}
 });
 
 app.post("/login", async (c) => {
-  const body = await c.req.parseBody();
-  const token = typeof body.token === "string" ? body.token : "";
+  const body = await c.req.parseBody().catch(() => null);
+  const token = typeof body?.token === "string" ? body.token : "";
   if (config.apiToken && token !== config.apiToken) {
     return c.redirect("/login?error=" + encodeURIComponent("アクセスキーが違います"));
   }

@@ -106,8 +106,9 @@ export function createApi(): Hono<ApiEnv> {
   api.get("/digests", (c) => {
     const feed = c.req.query("feed") || undefined;
     const untriaged = c.req.query("untriaged") === "1" || c.req.query("untriaged") === "true";
-    const limit = Math.min(Number(c.req.query("limit") ?? "50") || 50, 200);
-    const offset = Math.max(Number(c.req.query("offset") ?? "0") || 0, 0);
+    const whole = (name: string) => Math.trunc(Number(c.req.query(name))) || 0;
+    const limit = Math.min(Math.max(whole("limit"), 0) || 50, 200);
+    const offset = Math.min(Math.max(whole("offset"), 0), 1e9);
     const db = dbOf(c);
     const { documents, total } = listDocuments(db, { feed, untriaged, limit, offset });
     return c.json({ documents, total, limit, offset });
@@ -143,7 +144,8 @@ export function createApi(): Hono<ApiEnv> {
         return c.json({ error: "body must be JSON" }, 400);
       }
     } else {
-      const form = await c.req.parseBody();
+      const form = await c.req.parseBody().catch(() => null);
+      if (!form) return c.json({ error: "body must be a form" }, 400);
       body = formToPatch(form);
     }
     const parsed = triagePatchSchema.safeParse(body);
@@ -173,7 +175,8 @@ export function createApi(): Hono<ApiEnv> {
         return c.json({ error: "body must be JSON" }, 400);
       }
     } else {
-      const form = await c.req.parseBody();
+      const form = await c.req.parseBody().catch(() => null);
+      if (!form) return c.json({ error: "body must be a form" }, 400);
       const raw = form.tags;
       const value = Array.isArray(raw) ? raw[0] : raw;
       body = {
