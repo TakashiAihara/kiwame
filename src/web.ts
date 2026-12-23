@@ -1,5 +1,6 @@
 import { escapeHtml, safeHref } from "./html.ts";
 import { renderMarkdown, splitSections, type MdSection } from "./markdown.ts";
+import faviconSvg from "../public/favicon.svg" with { type: "text" };
 import { icon, ICON_SPRITE, type IconName } from "./icons.ts";
 import { NEXT_LABEL, SCORE_LABEL, totalScore, type Page } from "./page.ts";
 import { renderRadar } from "./radar.ts";
@@ -45,8 +46,9 @@ export function feedLabel(feed: string): string {
   return FEED_LABELS[feed] ?? feed;
 }
 
-// Inline so the chosen theme applies before the first paint.
-export const THEME_SCRIPT = `<script>{const t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}</script>`;
+// Inline: the login page can show it without a session, and the theme applies
+// before the first paint.
+export const HEAD_COMMON = `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(faviconSvg)}"><script>{const t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}</script>`;
 
 const HEADER_SEARCH = `<input type="search" name="q" placeholder="話題・項目を検索" aria-label="検索">`;
 
@@ -61,7 +63,7 @@ function layout(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)} — kiwame</title>
-${THEME_SCRIPT}
+${HEAD_COMMON}
 <script src="/static/htmx.min.js" defer></script>
 <script src="/static/app.js" defer></script>
 <link rel="stylesheet" href="/static/app.css">
