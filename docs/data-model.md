@@ -20,16 +20,17 @@ SQLite (bun:sqlite)。実装時に確定するが、境界になる構造はこ�
 
 ### topics — 話題
 
-| カラム      | 型                  | 備考                                                           |
-| ----------- | ------------------- | -------------------------------------------------------------- |
-| id          | INTEGER PK          |                                                                |
-| document_id | TEXT FK → documents |                                                                |
-| topic_key   | TEXT                | 文書内での安定キー (slug または連番)。再登録時の対応付けに使う |
-| heading     | TEXT                | 話題の見出し                                                   |
-| category    | TEXT                | 対応検討 / 導入検討 / 新しい知識 (「見かけたもの」は items 側) |
-| summary     | TEXT                | 概要                                                           |
-| body_md     | TEXT                | 詳細 markdown                                                  |
-| position    | INTEGER             | 文書内の並び順                                                 |
+| カラム      | 型                  | 備考                                                              |
+| ----------- | ------------------- | ----------------------------------------------------------------- |
+| id          | INTEGER PK          |                                                                   |
+| document_id | TEXT FK → documents |                                                                   |
+| topic_key   | TEXT                | 文書内での安定キー (slug または連番)。再登録時の対応付けに使う    |
+| heading     | TEXT                | 話題の見出し                                                      |
+| category    | TEXT                | 対応検討 / 導入検討 / 新しい知識 (「見かけたもの」は items 側)    |
+| summary     | TEXT                | 概要                                                              |
+| body_md     | TEXT                | 詳細 markdown                                                     |
+| page        | TEXT NULL           | JSON。`Page` 型 (`src/page.ts`)。これがある話題は body_md が NULL |
+| position    | INTEGER             | 文書内の並び順                                                    |
 
 ### items — 「見かけたもの」側の全件
 

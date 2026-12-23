@@ -100,13 +100,14 @@ export function upsertDigest(db: Database, input: DigestInput): UpsertResult {
     );
 
     const upsertTopic = db.query(
-      `INSERT INTO topics (document_id, topic_key, heading, category, summary, body_md, position, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO topics (document_id, topic_key, heading, category, summary, body_md, page, position, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(document_id, topic_key) DO UPDATE SET
          heading = excluded.heading,
          category = excluded.category,
          summary = excluded.summary,
          body_md = excluded.body_md,
+         page = excluded.page,
          position = excluded.position,
          updated_at = excluded.updated_at`,
     );
@@ -137,13 +138,16 @@ export function upsertDigest(db: Database, input: DigestInput): UpsertResult {
     input.topics.forEach((topic: TopicInput, position: number) => {
       const isNew = !existingTopics.has(topic.topic_key);
       seenKeys.add(topic.topic_key);
+      const page = "page" in topic ? topic.page : null;
+      const markdown = "page" in topic ? null : topic;
       upsertTopic.run(
         documentId,
         topic.topic_key,
-        topic.heading,
-        topic.category ?? null,
-        topic.summary ?? null,
-        topic.body_md ?? null,
+        page?.heading ?? markdown?.heading ?? "",
+        page?.category ?? markdown?.category ?? null,
+        page?.summary.join(" ") ?? markdown?.summary ?? null,
+        markdown?.body_md ?? null,
+        page && JSON.stringify(page),
         position,
         now,
         now,
@@ -151,19 +155,21 @@ export function upsertDigest(db: Database, input: DigestInput): UpsertResult {
       const topicId = topicIdOf.get(documentId, topic.topic_key)?.id;
       if (topicId === undefined) throw new Error(`topic insert failed: ${topic.topic_key}`);
       replaceSources.run(topicId);
-      topic.sources?.forEach((s, i) => {
+      page?.sources.forEach((s, i) => insertSource.run(topicId, s.title, s.url, null, i));
+      markdown?.sources?.forEach((s, i) => {
         insertSource.run(topicId, s.title, s.url, s.kind ?? null, i);
       });
-      topic.suggestions?.forEach((s) => {
-        insertSuggestion.run(topicId, s.kind, s.title, s.answer ?? null, now);
+      page?.tasks.forEach((task) => insertSuggestion.run(topicId, "task", task, null, now));
+      page?.questions.forEach((q) => {
+        insertSuggestion.run(topicId, "question", q.question, q.answer ?? null, now);
       });
-      if (isNew && topic.triage) {
+      if (isNew && markdown?.triage) {
         insertTriage.run(
           topicId,
-          topic.triage.interest ?? null,
-          topic.triage.task_flag ? 1 : 0,
-          topic.triage.comment ?? null,
-          topic.triage.read ? now : null,
+          markdown.triage.interest ?? null,
+          markdown.triage.task_flag ? 1 : 0,
+          markdown.triage.comment ?? null,
+          markdown.triage.read ? now : null,
           now,
         );
       }

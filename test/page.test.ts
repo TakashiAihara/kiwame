@@ -1,0 +1,99 @@
+import { Database } from "bun:sqlite";
+import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openDb } from "../src/db.ts";
+import { upsertDigest } from "../src/ingest.ts";
+import { digestInputSchema } from "../src/schema.ts";
+import { getDocument, search, setTopicTags } from "../src/store.ts";
+import { renderTopic } from "../src/web.ts";
+import { page } from "./page.ts";
+
+const digest = (topic: unknown) => ({ feed: "f", title: "t", topics: [topic] });
+const parse = (topic: unknown) => digestInputSchema.parse(digest(topic));
+const errorsOf = (value: unknown) =>
+  digestInputSchema
+    .safeParse(digest({ topic_key: "k", page: value }))
+    .error?.issues.map((i) => i.path.join("."));
+
+test("a page that breaks the type is refused at the field that is wrong", () => {
+  expect(errorsOf(page())).toBeUndefined();
+  const { why: _, ...withoutWhy } = page();
+  expect(errorsOf(withoutWhy)).toEqual(["topics.0.page.why"]);
+  expect(errorsOf({ ...page(), summary: ["only one"] })).toEqual(["topics.0.page.summary.1"]);
+  expect(errorsOf({ ...page(), body_md: "#### x" })).toEqual(["topics.0.page"]);
+  expect(errorsOf({ ...page(), next: ["a\n* b"] })).toEqual(["topics.0.page.next.0"]);
+  expect(errorsOf({ ...page(), next: ["a".repeat(101)] })).toEqual(["topics.0.page.next.0"]);
+  expect(errorsOf({ ...page(), sources: [{ title: "s", url: "javascript:1" }] })).toEqual([
+    "topics.0.page.sources.0.url",
+  ]);
+});
+
+test("caution belongs to 導入検討 only", () => {
+  expect(errorsOf({ ...page(), caution: [] })).toEqual(["topics.0.page"]);
+  expect(errorsOf(page({ category: "導入検討" }))).toEqual(["topics.0.page.caution"]);
+  expect(errorsOf({ ...page({ category: "導入検討" }), caution: ["c"] })).toBeUndefined();
+});
+
+test("a page cannot be mixed with the markdown fields", () => {
+  const mixed = digest({ topic_key: "k", page: page(), body_md: "x" });
+  expect(digestInputSchema.safeParse(mixed).success).toBe(false);
+});
+
+test("a page replaces the markdown of the same topic and stays searchable", () => {
+  const db = openDb(":memory:");
+  upsertDigest(db, parse({ topic_key: "k", heading: "old", body_md: "old text" }));
+  const { documentId } = upsertDigest(db, parse({ topic_key: "k", page: page() }));
+
+  const topic = getDocument(db, documentId)?.topics[0];
+  expect(topic).toMatchObject({ page: page(), body_md: null, heading: "heading" });
+  expect(topic?.suggestions.map((s) => s.title)).toEqual(["do it", "why?"]);
+  expect(search(db, "deep detail")).toHaveLength(1);
+  expect(search(db, "questions")).toHaveLength(0);
+});
+
+test("a page renders its fields as text under the label of its category", () => {
+  const db = openDb(":memory:");
+  const input = { ...page({ category: "導入検討" }), next: ["run `x` <b>"], caution: ["careful"] };
+  const { documentId } = upsertDigest(db, parse({ topic_key: "k", page: input }));
+  const html = renderTopic(getDocument(db, documentId)!.topics[0]!);
+  expect(html).toContain("<h3>試し方</h3>");
+  expect(html).toContain("<li>run `x` &lt;b&gt;</li>");
+  expect(html).toContain("careful");
+});
+
+test("a database from before pages opens and keeps its topics", () => {
+  const dir = mkdtempSync(join(tmpdir(), "kiwame-"));
+  const path = join(dir, "old.db");
+  try {
+    const { documentId } = upsertDigest(
+      openDb(path),
+      parse({ topic_key: "k", heading: "old", body_md: "text" }),
+    );
+    new Database(path).exec("ALTER TABLE topics DROP COLUMN page");
+    expect(getDocument(openDb(path), documentId)?.topics[0]).toMatchObject({
+      heading: "old",
+      page: null,
+    });
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("the author's tags and the person's stay apart across a republish and are both searchable", () => {
+  const db = openDb(":memory:");
+  const register = (tags: [string, ...string[]]) =>
+    upsertDigest(db, parse({ topic_key: "k", page: page({ tags }) })).documentId;
+  const topicId = getDocument(db, register(["before"]))!.topics[0]!.id;
+  setTopicTags(db, topicId, ["mine"]);
+
+  const topic = getDocument(db, register(["after"]))!.topics[0]!;
+  expect([topic.page?.tags, topic.tags]).toEqual([["after"], ["mine"]]);
+  expect(
+    [search(db, "after"), search(db, "mine"), search(db, "before")].map((h) => h.length),
+  ).toEqual([1, 1, 0]);
+  const html = renderTopic(topic);
+  expect(html).toMatch(/class="tag by-ai"[^>]*>after</);
+  expect(html).toMatch(/class="tag by-me"[^>]*>mine</);
+});

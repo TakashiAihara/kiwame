@@ -7,7 +7,7 @@ import {
   tagsPutSchema,
   settingsPutSchema,
   suggestionFilterSchema,
-  suggestionInputSchema,
+  questionInputSchema,
   suggestionResultSchema,
 } from "./schema.ts";
 import { upsertDigest } from "./ingest.ts";
@@ -221,7 +221,7 @@ export function createApi(): Hono<ApiEnv> {
   // The person's own question; the digest's suggestions arrive with POST /digests.
   api.post("/topics/:id/suggestions", async (c) => {
     const topicId = Number(c.req.param("id"));
-    const parsed = suggestionInputSchema.pick({ title: true }).safeParse((await readBody(c)) ?? {});
+    const parsed = questionInputSchema.safeParse(await readBody(c));
     if (!parsed.success) {
       return c.json({ error: "invalid question", issues: parsed.error.issues }, 400);
     }

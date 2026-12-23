@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { nowIso } from "./db.ts";
 import { mdToText } from "./markdown.ts";
+import type { Page } from "./page.ts";
 import type { SuggestionFilter, SuggestionResult, TriagePatch } from "./schema.ts";
 
 export type DocumentRow = {
@@ -24,9 +25,18 @@ export type TopicRow = {
   heading: string;
   category: string | null;
   summary: string | null;
+  // Set only on the older markdown topics; the others have a page.
   body_md: string | null;
+  page: Page | null;
   position: number;
 };
+
+type StoredTopicRow = Omit<TopicRow, "page"> & { page: string | null };
+
+// The column holds what pageSchema accepted at registration.
+function parsePage(json: string | null): Page | null {
+  return json === null ? null : (JSON.parse(json) as Page);
+}
 
 export type TriageRow = {
   topic_id: number;
@@ -145,8 +155,11 @@ export function getDocument(db: Database, id: string): DocumentDetail | null {
   const doc = db.query<DocumentRow, [string]>("SELECT * FROM documents WHERE id = ?").get(id);
   if (!doc) return null;
   const topics = db
-    .query<TopicRow, [string]>("SELECT * FROM topics WHERE document_id = ? ORDER BY position, id")
-    .all(id);
+    .query<StoredTopicRow, [string]>(
+      "SELECT * FROM topics WHERE document_id = ? ORDER BY position, id",
+    )
+    .all(id)
+    .map((t) => ({ ...t, page: parsePage(t.page) }));
   const topicIds = topics.map((t) => t.id);
   const triages = new Map<number, TriageRow>();
   const tagsByTopic = new Map<number, string[]>();
@@ -220,7 +233,7 @@ export type TopicDetail = TopicRow & {
 
 export function getTopicDetail(db: Database, topicId: number): TopicDetail | null {
   const row = db
-    .query<TopicRow & { document_title: string; feed: string }, [number]>(
+    .query<StoredTopicRow & { document_title: string; feed: string }, [number]>(
       `SELECT t.*, d.title AS document_title, d.feed
        FROM topics t JOIN documents d ON d.id = t.document_id
        WHERE t.id = ?`,
@@ -233,7 +246,7 @@ export function getTopicDetail(db: Database, topicId: number): TopicDetail | nul
     .query<{ tag: string }, [number]>("SELECT tag FROM topic_tags WHERE topic_id = ? ORDER BY tag")
     .all(topicId)
     .map((r) => r.tag);
-  return { ...row, triage, tags };
+  return { ...row, page: parsePage(row.page), triage, tags };
 }
 
 function likeEscape(q: string): string {
@@ -266,16 +279,18 @@ export function search(db: Database, q: string, limit = 50): SearchHit[] {
         summary: string | null;
         body_md: string | null;
       },
-      [string, string, string, number]
+      [string, string, string, string, string, number]
     >(
       `SELECT t.id AS topic_id, t.document_id, d.title AS document_title, d.feed, d.period_end,
          t.heading, t.summary, t.body_md
        FROM topics t JOIN documents d ON d.id = t.document_id
        WHERE t.heading LIKE ? ESCAPE '\\' OR t.summary LIKE ? ESCAPE '\\' OR t.body_md LIKE ? ESCAPE '\\'
+         OR EXISTS (SELECT 1 FROM json_tree(t.page) j WHERE j.type = 'text' AND j.atom LIKE ? ESCAPE '\\')
+         OR EXISTS (SELECT 1 FROM topic_tags g WHERE g.topic_id = t.id AND g.tag LIKE ? ESCAPE '\\')
        ORDER BY COALESCE(d.period_end, d.created_at) DESC
        LIMIT ?`,
     )
-    .all(like, like, like, limit);
+    .all(like, like, like, like, like, limit);
   const itemRows = db
     .query<
       {
@@ -432,6 +447,7 @@ export type SuggestionListRow = SuggestionRow & {
   document_id: string;
   heading: string;
   body_md: string | null;
+  page: Page | null;
   source_urls: string[];
 };
 
@@ -454,13 +470,17 @@ export function listSuggestions(db: Database, filter: SuggestionFilter): Suggest
     "SELECT url FROM topic_sources WHERE topic_id = ? AND url IS NOT NULL ORDER BY position",
   );
   return db
-    .query<Omit<SuggestionListRow, "source_urls">, string[]>(
-      `SELECT ${SUGGESTION_COLUMNS}, t.document_id, t.heading, t.body_md
+    .query<Omit<SuggestionListRow, "source_urls" | "page"> & { page: string | null }, string[]>(
+      `SELECT ${SUGGESTION_COLUMNS}, t.document_id, t.heading, t.body_md, t.page
        FROM suggestions s JOIN topics t ON t.id = s.topic_id
        ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY s.id`,
     )
     .all(...params)
-    .map((row) => ({ ...row, source_urls: urls.all(row.topic_id).map((u) => u.url) }));
+    .map((row) => ({
+      ...row,
+      page: parsePage(row.page),
+      source_urls: urls.all(row.topic_id).map((u) => u.url),
+    }));
 }
 
 export function getSettings(db: Database): Record<string, unknown> {

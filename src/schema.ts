@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { pageSchema } from "./page.ts";
 
 export const KIND_VALUES = ["post", "article", "repo", "tool", "other"] as const;
 export const kindSchema = z.enum(KIND_VALUES);
@@ -38,12 +39,7 @@ export const SUGGESTION_KINDS = ["task", "question"] as const;
 export const SUGGESTION_STATUSES = ["candidate", "dispatched", "done", "dismissed"] as const;
 const suggestionTitle = z.string().trim().min(1).max(500);
 
-export const suggestionInputSchema = z.object({
-  kind: z.enum(SUGGESTION_KINDS),
-  title: suggestionTitle,
-  answer: z.string().trim().min(1).optional(),
-});
-export type SuggestionInput = z.infer<typeof suggestionInputSchema>;
+export const questionInputSchema = z.object({ title: suggestionTitle });
 
 export const suggestionResultSchema = z
   .object({
@@ -60,17 +56,35 @@ export const suggestionFilterSchema = z.object({
 });
 export type SuggestionFilter = z.infer<typeof suggestionFilterSchema>;
 
-export const topicInputSchema = z.object({
+// The older form, still sent by publish-md and import-outline.
+export const markdownTopicSchema = z.object({
   topic_key: z.string().min(1),
   heading: z.string().min(1),
   category: categorySchema.nullable().optional(),
   summary: z.string().nullable().optional(),
   body_md: z.string().nullable().optional(),
   sources: z.array(topicSourceSchema).optional(),
-  suggestions: z.array(suggestionInputSchema).optional(),
+
   // Initial triage applied only when the topic row is first created; upserts
   // never touch existing triage. Used by import-outline to carry over marks.
   triage: topicTriageInputSchema.optional(),
+});
+export type MarkdownTopicInput = z.infer<typeof markdownTopicSchema>;
+
+export const pageTopicSchema = z.strictObject({
+  topic_key: z.string().min(1),
+  page: pageSchema,
+});
+
+// Picks the form by the presence of `page`: a plain z.union would report only
+// "Invalid input" instead of the field that is wrong.
+export const topicInputSchema = z.looseObject({}).transform((raw, ctx) => {
+  const parsed = ("page" in raw ? pageTopicSchema : markdownTopicSchema).safeParse(raw);
+  if (parsed.success) return parsed.data;
+  for (const { path, message } of parsed.error.issues) {
+    ctx.addIssue({ code: "custom", path, message });
+  }
+  return z.NEVER;
 });
 export type TopicInput = z.infer<typeof topicInputSchema>;
 
@@ -95,6 +109,7 @@ export const digestInputSchema = z.object({
   items: z.array(itemInputSchema).default([]),
 });
 export type DigestInput = z.infer<typeof digestInputSchema>;
+export type MarkdownDigestInput = Omit<DigestInput, "topics"> & { topics: MarkdownTopicInput[] };
 
 export const triagePatchSchema = z.object({
   interest: z.number().int().min(1).max(5).nullable().optional(),

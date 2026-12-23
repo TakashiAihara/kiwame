@@ -111,6 +111,10 @@ export function openDb(path: string): Database {
   for (const sql of MIGRATIONS) {
     db.exec(sql);
   }
+  const columns = db.query<{ name: string }, []>("PRAGMA table_info(topics)").all();
+  if (!columns.some((c) => c.name === "page")) {
+    db.exec("ALTER TABLE topics ADD COLUMN page TEXT");
+  }
   return db;
 }
 

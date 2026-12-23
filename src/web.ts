@@ -1,5 +1,6 @@
 import { escapeHtml, safeHref } from "./html.ts";
 import { renderMarkdown, splitSections, type MdSection } from "./markdown.ts";
+import { NEXT_LABEL, type Page } from "./page.ts";
 import type {
   DocumentDetail,
   DocumentListItem,
@@ -112,12 +113,12 @@ function renderDigestTile(d: DocumentListItem, showTitle: boolean): string {
   const done = d.topic_count - d.untriaged_count;
   const state =
     d.untriaged_count > 0
-      ? `<span class="tile-left">残り <b>${d.untriaged_count}</b> / ${d.topic_count}</span>`
+      ? `<span class="tile-left">未読 <b>${d.untriaged_count}</b> / ${d.topic_count}</span>`
       : `<span class="tile-left">✓ ${d.topic_count} 件</span>`;
   return `<a class="tile${d.untriaged_count === 0 ? " done" : ""}" href="/digest/${encodeURIComponent(d.id)}" title="${escapeHtml(d.title)}">
   <span class="tile-name">${siteIcon(FEED_SITES[d.feed] ?? "")}${escapeHtml(feedLabel(d.feed))}</span>
   ${state}
-  <progress max="${Math.max(d.topic_count, 1)}" value="${done}" aria-label="仕分け済み ${done} / ${d.topic_count}"></progress>
+  <progress max="${Math.max(d.topic_count, 1)}" value="${done}" aria-label="既読 ${done} / ${d.topic_count}"></progress>
   ${showTitle ? `<span class="tile-title">${escapeHtml(d.title)}</span>` : ""}
 </a>`;
 }
@@ -176,7 +177,7 @@ export function renderListPage(view: ListView): string {
     </label>
     <label class="check">
       <input type="checkbox" name="untriaged" value="1"${view.untriaged ? " checked" : ""}>
-      未仕分けが残っているものだけ
+      未読があるものだけ
     </label>
   </form>
 </div>
@@ -230,9 +231,6 @@ export function isUntriaged(t: TopicView | TopicDetail): boolean {
   return s.interest === null && !s.task && !s.read && !s.comment;
 }
 
-// The triage controls for one topic. Returned both inside the detail page and
-// as the swap fragment for htmx mutations (hx-swap="outerHTML" on #triage-N).
-// Every button has an id because htmx restores focus after a swap by id.
 // The list row's copy of the triage state; mutations refresh it out of band.
 function renderMark(t: TopicView | TopicDetail, oob: boolean): string {
   const s = triageState(t);
@@ -240,13 +238,26 @@ function renderMark(t: TopicView | TopicDetail, oob: boolean): string {
     s.interest === null ? "" : `★${s.interest}`,
     s.task ? "タスク" : "",
     s.comment ? "💬" : "",
-    s.interest === null && !s.task && s.read ? "既読" : "",
   ]
     .filter(Boolean)
     .join(" ");
   return `<span id="mark-${t.id}" class="mark" data-untriaged="${isUntriaged(t)}"${oob ? ' hx-swap-oob="true"' : ""}>${text}</span>`;
 }
 
+// The author's tags and the person's own, told apart; both lead to a search.
+function renderTags(t: TopicView | TopicDetail, oob: boolean): string {
+  const chip = (tag: string, cls: string, label: string) =>
+    `<a class="tag ${cls}" href="/search?q=${encodeURIComponent(tag)}" title="${label}">${escapeHtml(tag)}</a>`;
+  const chips = [
+    ...(t.page?.tags ?? []).map((tag) => chip(tag, "by-ai", "AI が付けたタグ")),
+    ...t.tags.map((tag) => chip(tag, "by-me", "自分で付けたタグ")),
+  ];
+  return `<div id="tags-${t.id}" class="tags"${oob ? ' hx-swap-oob="true"' : ""}>${chips.join("")}</div>`;
+}
+
+// The triage controls for one topic. Returned both inside the detail page and
+// as the swap fragment for htmx mutations (hx-swap="outerHTML" on #triage-N).
+// Every button has an id because htmx restores focus after a swap by id.
 export function renderTriage(t: TopicView | TopicDetail, oob = true): string {
   const s = triageState(t);
   const id = t.id;
@@ -271,21 +282,15 @@ export function renderTriage(t: TopicView | TopicDetail, oob = true): string {
   <span class="stars" role="group" aria-label="関心度">${stars}</span>
   ${button("task", "triage-btn", s.task, { task_flag: !s.task }, "タスク", s.task ? "タスクから外す" : "タスクにする")}
   ${button("read", "triage-btn", s.read, { read: !s.read }, "既読", s.read ? "未読に戻す" : "既読にする")}
-</div>${oob ? renderMark(t, true) : ""}`;
+</div>${oob ? renderMark(t, true) + renderTags(t, true) : ""}`;
 }
 
 function renderNoteForms(t: TopicView): string {
   const s = triageState(t);
-  const target = `hx-target="#triage-${t.id}" hx-swap="outerHTML"`;
+  const autosave = `hx-trigger="input changed delay:800ms, change" hx-target="#triage-${t.id}" hx-swap="outerHTML"`;
   return `<div class="note-forms">
-  <form class="inline-form" hx-patch="/api/v1/topics/${t.id}/triage" ${target}>
-    <input type="text" name="comment" placeholder="コメント" aria-label="コメント" value="${escapeHtml(s.comment)}">
-    <button type="submit">コメントを保存</button>
-  </form>
-  <form class="inline-form" hx-put="/api/v1/topics/${t.id}/tags" ${target}>
-    <input type="text" name="tags" placeholder="タグ (カンマ区切り)" aria-label="タグ" value="${escapeHtml(s.tags.join(", "))}">
-    <button type="submit">タグを保存</button>
-  </form>
+  <input type="text" name="comment" placeholder="コメント (自動で保存)" aria-label="コメント" value="${escapeHtml(s.comment)}" hx-patch="/api/v1/topics/${t.id}/triage" ${autosave}>
+  <input type="text" name="tags" placeholder="自分のタグ (カンマ区切り、自動で保存)" aria-label="自分のタグ" value="${escapeHtml(s.tags.join(", "))}" hx-put="/api/v1/topics/${t.id}/tags" ${autosave}>
 </div>`;
 }
 
@@ -325,7 +330,7 @@ export function renderSuggestions(
   const rows = shown
     .map((s) => {
       const answer = s.answer
-        ? `<dd class="md">${renderMarkdown(s.answer)}</dd>`
+        ? `<dd>${escapeHtml(s.answer)}</dd>`
         : `<dd class="waiting">回答待ち</dd>`;
       return `<div class="qa${s.by_user ? " mine" : ""}"><dt><span>${escapeHtml(s.title)}</span>${dismiss(s)}</dt>${answer}</div>`;
     })
@@ -368,7 +373,35 @@ function renderRow(t: TopicView): string {
 </a>`;
 }
 
-export function renderTopic(t: TopicView): string {
+function linesHtml(lines: readonly string[]): string {
+  return `<ul class="lines">${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>`;
+}
+
+function renderLines(title: string, lines: readonly string[], cls = ""): string {
+  if (lines.length === 0) return "";
+  return `<section class="part ${cls}"><h3>${title}</h3>${linesHtml(lines)}</section>`;
+}
+
+function renderMore(html: string): string {
+  return `<details class="part more"><summary>くわしく</summary>${html}</details>`;
+}
+
+type TopicParts = { main: string; action: string; reason: string };
+
+function pageParts(page: Page): TopicParts {
+  return {
+    main: [
+      renderLines("概要", page.summary, "lead"),
+      "caution" in page ? renderLines("気になる点", page.caution) : "",
+      page.detail.length ? renderMore(linesHtml(page.detail)) : "",
+    ].join(""),
+    action: renderLines(NEXT_LABEL[page.category], page.next, "action"),
+    reason: renderLines("記載した理由", page.why, "reason"),
+  };
+}
+
+// The older topics: put each heading's text where the typed field would go.
+function markdownParts(t: TopicView): TopicParts {
   // Imported digests repeat their sources in the body; keep that section only
   // when it holds a link the structured sources lack.
   const known = new Set(t.sources.map((s) => s.url));
@@ -382,22 +415,36 @@ export function renderTopic(t: TopicView): string {
   const action = sections.filter((s) => ACTION.has(s.title));
   const detail = sections.filter((s) => s.title === "詳細");
   const rest = sections.filter((s) => ![lead, reason, action, detail].some((g) => g.includes(s)));
+  return {
+    main: [
+      ...(lead.length
+        ? lead.map((s) => renderPart({ ...s, title: s.title || "概要" }, "lead"))
+        : [renderLines("概要", t.summary ? [t.summary] : [], "lead")]),
+      ...rest.map((s) => renderPart(s)),
+      ...detail.map((s) => renderMore(`<div class="md">${renderMarkdown(s.body)}</div>`)),
+    ].join(""),
+    action: action.map((s) => renderPart(s, "action")).join(""),
+    reason: reason.map((s) => renderPart(s, "reason")).join(""),
+  };
+}
+
+export function renderTopic(t: TopicView): string {
+  const parts = t.page ? pageParts(t.page) : markdownParts(t);
   return `<article class="topic" id="topic-${t.id}" tabindex="-1" hidden>
   <div class="topic-scroll">
-    <a class="back" href="#">← 話題の一覧 (残り <b data-left></b>)</a>
+    <a class="back" href="#">← 話題の一覧 (未読 <b data-left></b>)</a>
     <span class="cat ${categoryClass(t.category)}">${escapeHtml(t.category ?? "区分なし")}</span>
     <h2>${escapeHtml(t.heading)}</h2>
+    ${renderTags(t, false)}
     <div class="topic-grid">
       <div class="topic-main">
-        ${lead.length ? lead.map((s) => renderPart({ ...s, title: s.title || "概要" }, "lead")).join("") : t.summary ? `<section class="part lead"><h3>概要</h3><p>${escapeHtml(t.summary)}</p></section>` : ""}
-        ${rest.map((s) => renderPart(s)).join("")}
-        ${detail.map((s) => `<details class="part more"><summary>くわしく</summary><div class="md">${renderMarkdown(s.body)}</div></details>`).join("")}
+        ${parts.main}
         ${renderSuggestions(t.id, "question", t.suggestions)}
       </div>
       <div class="topic-side">
-        ${action.map((s) => renderPart(s, "action")).join("")}
+        ${parts.action}
         ${renderSuggestions(t.id, "task", t.suggestions)}
-        ${reason.map((s) => renderPart(s, "reason")).join("")}
+        ${parts.reason}
         ${renderSources(t.sources)}
       </div>
     </div>
@@ -424,13 +471,13 @@ function renderTopicToolbar(topics: TopicView[]): string {
     )
     .join("\n");
   return `<div class="toolbar">
-  <span class="toolbar-progress"><span id="left-count">残り <b data-left>${untriaged}</b> / ${topics.length}</span>
-    <progress id="done-bar" max="${Math.max(topics.length, 1)}" value="${topics.length - untriaged}" aria-label="仕分け済み"></progress></span>
+  <span class="toolbar-progress"><span id="left-count">未読 <b data-left>${untriaged}</b> / ${topics.length}</span>
+    <progress id="done-bar" max="${Math.max(topics.length, 1)}" value="${topics.length - untriaged}" aria-label="既読"></progress></span>
   <span class="chips">
-    <button type="button" class="chip" data-filter-untriaged aria-pressed="false">未仕分けだけ</button>
+    <button type="button" class="chip" data-filter-untriaged aria-pressed="false">未読だけ</button>
     ${categories.size > 1 ? chips : ""}
   </span>
-  <span class="keys"><kbd>j</kbd><kbd>k</kbd> 移動 <kbd>Enter</kbd> くわしく <kbd>1</kbd>–<kbd>5</kbd> 評価して次へ <kbd>t</kbd> タスク <kbd>r</kbd> 既読にして次へ <kbd>c</kbd> コメント <kbd>q</kbd> 質問</span>
+  <span class="keys"><kbd>j</kbd><kbd>k</kbd> 移動 <kbd>Enter</kbd> くわしく <kbd>1</kbd>–<kbd>5</kbd> 評価して次へ <kbd>t</kbd> タスク <kbd>r</kbd> 未読に戻す <kbd>c</kbd> コメント <kbd>q</kbd> 質問</span>
 </div>`;
 }
 

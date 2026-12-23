@@ -203,7 +203,7 @@ describe("htmx fragments", () => {
     const html = await res.text();
     expect(html).toContain("2026-12-08 (火)");
     // alpha carries an initial rating, so only beta is left.
-    expect(html).toContain("残り <b>1</b> / 2");
+    expect(html).toContain("未読 <b>1</b> / 2");
   });
 
   test("PATCH triage with HX-Request returns the triage fragment", async () => {

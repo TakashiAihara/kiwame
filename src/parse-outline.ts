@@ -3,11 +3,11 @@ import { mdToText } from "./markdown.ts";
 import {
   CATEGORY_VALUES,
   type Category,
-  type DigestInput,
+  type MarkdownDigestInput,
   type ItemInput,
   type Kind,
   type Period,
-  type TopicInput,
+  type MarkdownTopicInput,
   type TopicSource,
   type TopicTriageInput,
 } from "./schema.ts";
@@ -19,7 +19,7 @@ export type OutlineDocRef = {
   updatedAt?: string | undefined;
 };
 
-export type ParsedDigest = Omit<DigestInput, "id" | "source" | "outline_doc_id"> & {
+export type ParsedDigest = Omit<MarkdownDigestInput, "id" | "source" | "outline_doc_id"> & {
   outline_doc_id: string;
   // The 管理データ "次回の起点" crawl cursor, when the doc carries one. The
   // publish pipeline stores it as the feed's cursor setting.
@@ -225,8 +225,8 @@ function splitTopicBody(body: string): { summary: string | null; sources: TopicS
   return { summary, sources };
 }
 
-function parseStandard(text: string): { topics: TopicInput[] } {
-  const topics: TopicInput[] = [];
+function parseStandard(text: string): { topics: MarkdownTopicInput[] } {
+  const topics: MarkdownTopicInput[] = [];
   let category: Category | null = null;
   let skipSection = false;
   let current: {
@@ -243,7 +243,7 @@ function parseStandard(text: string): { topics: TopicInput[] } {
     // already filed; treat it as task_flag even if the checkbox is unticked.
     if (/^→\s*kaneo\s+\S+#\d+/m.test(body)) current.marks["タスクにする"] = true;
     const { summary, sources } = splitTopicBody(body);
-    const topic: TopicInput = {
+    const topic: MarkdownTopicInput = {
       topic_key: topicKeyFor(current.heading),
       heading: current.heading,
       category: current.category,
@@ -292,8 +292,8 @@ const FORYOU_CATEGORY: [RegExp, string][] = [
   [/参考/, "新しい知識"],
 ];
 
-function parseForyouRaw(text: string): { topics: TopicInput[]; skippedLines: number } {
-  const topics: TopicInput[] = [];
+function parseForyouRaw(text: string): { topics: MarkdownTopicInput[]; skippedLines: number } {
+  const topics: MarkdownTopicInput[] = [];
   let category: string | null = null;
   let inBatches = false;
   let skippedLines = 0;
@@ -320,7 +320,7 @@ function parseForyouRaw(text: string): { topics: TopicInput[]; skippedLines: num
       const url = m[4] ?? "";
       const sourceName = (m[5] ?? "").trim();
       const note = (m[6] ?? "").trim();
-      const topic: TopicInput = {
+      const topic: MarkdownTopicInput = {
         topic_key: `n${firstNum || topics.length}`,
         heading: title,
         category: asCategory(category),
@@ -337,8 +337,8 @@ function parseForyouRaw(text: string): { topics: TopicInput[]; skippedLines: num
   return { topics, skippedLines };
 }
 
-function parseXDigest(text: string): { topics: TopicInput[] } {
-  const topics: TopicInput[] = [];
+function parseXDigest(text: string): { topics: MarkdownTopicInput[] } {
+  const topics: MarkdownTopicInput[] = [];
   let current: { heading: string; lines: string[] } | null = null;
 
   const flush = () => {
@@ -409,8 +409,8 @@ function parseXWeeklyItem(line: string): { title: string; detail: string } | nul
   return { title: text, detail: "" };
 }
 
-function parseXWeekly(text: string): { topics: TopicInput[] } {
-  const topics: TopicInput[] = [];
+function parseXWeekly(text: string): { topics: MarkdownTopicInput[] } {
+  const topics: MarkdownTopicInput[] = [];
   let inSummary = false;
   let section = "";
   let sectionIdx = -1;
@@ -450,7 +450,7 @@ function parseXWeekly(text: string): { topics: TopicInput[] } {
 }
 
 type WeeklyAccum = {
-  topics: TopicInput[];
+  topics: MarkdownTopicInput[];
   items: ItemInput[];
 };
 
@@ -471,7 +471,7 @@ function parseWeeklyItems(text: string): WeeklyAccum {
     const summary = body
       ? mdToText(body.split("\n").find((l) => /^\s*\*\s/.test(l)) ?? body).slice(0, 200)
       : null;
-    const topic: TopicInput = {
+    const topic: MarkdownTopicInput = {
       topic_key: topicKeyFor(current.heading, "wk-"),
       heading: current.heading,
       category: null,
@@ -686,7 +686,7 @@ export function parseOutlineDocument(
     .filter(({ parsed }) => parsed.topics.length > 0 || parsed.items.length > 0)
     .sort((a, b) => batchOrder(a.ch) - batchOrder(b.ch));
   if (weeklyChildren.length > 0) {
-    const topics: TopicInput[] = [];
+    const topics: MarkdownTopicInput[] = [];
     const items: ItemInput[] = [];
     const usedKeys = new Set<string>();
     for (const { parsed } of weeklyChildren) {

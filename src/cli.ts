@@ -6,7 +6,7 @@ import { OutlineApi } from "./outline.ts";
 import { buildImportPlan } from "./import-outline.ts";
 import { parseOutlineDocument, type OutlineDocRef } from "./parse-outline.ts";
 import { loadConfig } from "./config.ts";
-import type { DigestInput } from "./schema.ts";
+import type { MarkdownDigestInput } from "./schema.ts";
 
 const program = new Command();
 program
@@ -93,7 +93,7 @@ program
         process.exit(1);
       }
       const d = outcome.digest;
-      const payload: DigestInput = {
+      const payload: MarkdownDigestInput = {
         feed: o.feed,
         title: o.title,
         topics: d.topics,

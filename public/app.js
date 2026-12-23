@@ -5,8 +5,39 @@ const current = () => rows.find((row) => row.getAttribute("aria-current") === "t
 
 // ---- picking a topic ----
 
-function show(row) {
+// Marks without an htmx swap: a swap here could replace a star button while
+// its own request is in flight and drop the answer.
+async function markRead(row) {
+  if (!isUntriaged(row)) return;
+
+  const mark = row.querySelector(".mark");
+  const button = topicOf(row).querySelector('[id^="read-"]');
+  const response = await fetch(button.getAttribute("hx-patch"), {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ read: true }),
+  }).catch(() => null);
+  if (!response?.ok) {
+    showSaveError("既読を保存できませんでした。ページを再読み込みしてください。");
+    return;
+  }
+
+  mark.dataset.untriaged = "false";
+  button.classList.add("on");
+  button.setAttribute("aria-pressed", "true");
+  button.setAttribute("hx-vals", '{"read":false}');
+  updateCounts();
+}
+
+// The first topic appears without being picked, so it counts as read only
+// once the reader moves on from it.
+let shownUnpicked = null;
+
+function show(row, picked = true) {
   const previous = current();
+  if (shownUnpicked && (picked || shownUnpicked !== row)) markRead(shownUnpicked);
+  shownUnpicked = picked ? null : row;
+  if (picked && previous !== row) markRead(row);
   if (previous && previous !== row) {
     previous.removeAttribute("aria-current");
     topicOf(previous).hidden = true;
@@ -21,7 +52,7 @@ function showFromHash() {
   const row = rows.find((r) => r.hash === location.hash);
   document.body.classList.toggle("reading", row !== undefined);
   if (row) show(row);
-  else if (rows[0] && !current()) show(rows[0]);
+  else if (rows[0] && !current()) show(rows[0], false);
 }
 
 function step(delta) {
@@ -36,7 +67,6 @@ function step(delta) {
 }
 
 window.addEventListener("hashchange", showFromHash);
-showFromHash();
 
 for (const button of document.querySelectorAll("[data-step]")) {
   button.addEventListener("click", () => step(Number(button.dataset.step)));
@@ -66,7 +96,7 @@ function applyFilters() {
   }
   const first = rows.find((row) => !row.hidden);
   document.getElementById("no-match").hidden = first !== undefined;
-  if (first && current().hidden) show(first);
+  if (first && current().hidden) show(first, false);
 }
 
 for (const chip of document.querySelectorAll(".chip")) {
@@ -104,7 +134,7 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "j") step(1);
   else if (event.key === "k") step(-1);
   else if (/^[1-5]$/.test(event.key)) confirm(press(`star${event.key}`));
-  else if (event.key === "r") confirm(press("read"));
+  else if (event.key === "r") press("read").click();
   else if (event.key === "t") press("task").click();
   else if (event.key === "c") {
     event.preventDefault();
@@ -161,3 +191,6 @@ document.addEventListener("htmx:responseError", (event) => {
       : `エラー (${event.detail.xhr.status}) のため、直前の操作は反映されていません。`,
   );
 });
+
+// Last, because opening a topic from a link already saves its read mark.
+showFromHash();

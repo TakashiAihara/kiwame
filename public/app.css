@@ -91,6 +91,7 @@ h2 {
 }
 .header-search input,
 .inline-form input,
+.note-forms input,
 .login-box input {
   width: 100%;
   min-width: 0;
@@ -437,10 +438,33 @@ kbd {
   padding: 18px 28px 24px;
 }
 .topic h2 {
-  margin: 2px 0 16px;
+  margin: 2px 0 8px;
   font-size: 22px;
   line-height: 1.45;
 }
+.tags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.tag {
+  padding: 1px 10px;
+  border: 1px solid var(--control);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+}
+.tag.by-me {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.tag.by-me::before {
+  content: "自分: ";
+}
+
 .topic-grid {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
@@ -482,13 +506,21 @@ kbd {
   padding: 0;
   list-style: none;
 }
+.lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lines li,
 .md li {
   overflow-wrap: anywhere;
 }
+.lines li,
 .md > ul > li,
 .md > ol > li {
   padding: 6px 0;
 }
+.lines li + li,
 .md > ul > li + li,
 .md > ol > li + li {
   border-top: 1px solid var(--border);
@@ -581,13 +613,12 @@ a.source:hover {
 }
 .qa dd {
   margin: 2px 0 0;
+  white-space: pre-line;
 }
 .qa .waiting {
   color: var(--star);
 }
-.qa .md p {
-  margin: 0;
-}
+
 .pick {
   padding: 2px 12px;
   border: 1px solid var(--control);
@@ -822,6 +853,7 @@ a.source:hover {
   /* iOS Safari zooms the page when a focused input is under 16px. */
   .header-search input,
   .inline-form input,
+  .note-forms input,
   .login-box input {
     font-size: 16px;
   }
@@ -896,10 +928,7 @@ a.source:hover {
     flex-wrap: wrap;
     order: 1;
   }
-  .inline-form {
-    flex-basis: 100%;
-  }
-  .topic-bar:not(:focus-within) .note-forms form:last-child {
+  .topic-bar:not(:focus-within) .note-forms input:last-child {
     display: none;
   }
   .steps {

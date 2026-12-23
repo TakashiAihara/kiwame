@@ -8,7 +8,7 @@ export class ApiError extends Error {
     public status: number,
     public body: string,
   ) {
-    super(`API ${status}: ${body.slice(0, 300)}`);
+    super(`API ${status}: ${body.slice(0, 2000)}`);
   }
 }
 

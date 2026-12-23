@@ -13,6 +13,7 @@ function topic(body: string): string {
     category: null,
     summary: null,
     body_md: body,
+    page: null,
     position: 0,
     triage: null,
     tags: [],

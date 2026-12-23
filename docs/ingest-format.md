@@ -6,45 +6,41 @@
 
 ```json
 {
-  "feed": "x-osusume",
-  "period": {
-    "label": "2026-12-08 〜 2026-12-14",
-    "start": "2026-12-08",
-    "end": "2026-12-14"
-  },
-  "title": "X おすすめ 抽出 (2026-12-14 時点の 42 件)",
-  "generated_at": "2026-12-14T09:00:00+09:00",
+  "feed": "daily-picks",
+  "title": "今日の記事 (2026-12-22)",
+  "period": { "label": "2026-12-22", "start": "2026-12-22", "end": "2026-12-22" },
   "topics": [
     {
-      "topic_key": "hermes-agent-delegate",
-      "heading": "hermes-agent でタスクを委譲する",
-      "category": "導入検討",
-      "summary": "概要の 1〜2 文",
-      "body_md": "詳細の markdown (見出し・箇条書き・出典リンクを含む)",
-      "sources": [{ "title": "投稿タイトル", "url": "https://...", "kind": "post" }],
-      "suggestions": [
-        { "kind": "task", "title": "着手できる作業" },
-        { "kind": "question", "title": "読んだ人が次に抱く疑問", "answer": "簡単な答え" }
-      ]
+      "topic_key": "https://example.com/post",
+      "page": {
+        "category": "導入検討",
+        "heading": "何が起きたか、何かが分かる題",
+        "tags": ["Claude Code", "脆弱性"],
+        "summary": ["概要の 1 行目。", "概要の 2 行目。"],
+        "why": ["読者の環境のどこに当たるか。"],
+        "next": ["次にすること。画面では 対応方針 / 試し方 / 自分との関係 と出る。"],
+        "detail": ["数字・仕組み・条件。"],
+        "caution": ["気になる点。導入検討だけにある欄。"],
+        "tasks": ["着手できる作業"],
+        "questions": [{ "question": "次に抱く疑問", "answer": "簡単な答え" }],
+        "sources": [{ "title": "記事の題", "url": "https://example.com/post" }]
+      }
     }
   ],
-  "items": [
-    {
-      "name": "ツール名",
-      "url": "https://...",
-      "description": "一言説明",
-      "kind": "tool"
-    }
-  ]
+  "items": [{ "name": "ツール名", "url": "https://...", "description": "一言説明", "kind": "tool" }]
 }
 ```
+
+- `page` の型の正本は `src/page.ts` の `pageSchema`。欄の不足、知らない欄、改行、100 文字を超える行は 400 で拒否し、どの欄かを返す
+- `page` の `tags` は書いた側 (AI) のタグ。ユーザーのタグは `PUT /topics/:id/tags` で別に持ち、再登録しても消えない
+- `tasks` と `questions` は suggestions に写し、選んだか・答えたかの状態をそこで持つ。`answer` を省いた質問は「回答待ち」になる
+- 古い形 (`heading` / `category` / `summary` / `body_md` / `sources` を topic に直接書く) も受ける。`publish-md` と `import-outline` が使っている
 
 ## フィールドの決まり
 
 - `feed`: 取り込み元の識別子。`x-osusume` / `hatebu-tech` / `google-news` / `discover` / `github-trending` / `google-foryou`
 - `topics[].category`: `対応検討` / `導入検討` / `新しい知識` の 3 値 (現行の文書構造に対応)
 - `topics[].topic_key`: 文書内で一意な安定キー。再登録 (upsert) 時の対応付けに使う。slug か連番
-- `topics[].suggestions`: タスク候補と Q&A。記事をまとめた側が書く。`answer` を省いた question は「回答待ち」になる
 - `topics` と `items` は別物。topics は「話題」(仕分け・評価の対象)、items は「見かけたもの」側の全件リスト (検索対象)
 - **仕分け状態 (チェック・verdict) はこの形式に含めない**。triage はユーザーが UI で付けるもので、ダイジェストの内容とは別の軸
 - `sources` / `items` の `kind`: `post` / `article` / `repo` / `tool` / `other` 程度に正規化する
