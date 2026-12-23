@@ -87,11 +87,16 @@ test("a republish without the counts keeps them, a failed one stores none", () =
   run("daily-picks", "2026-12-02", "2026-12-02");
   expect(short(coverage(db, "2026-12-02", "2026-12-02", "2026-12-31"))).toEqual(["02 x 5"]);
 
-  db.exec("CREATE TRIGGER broken BEFORE DELETE ON items BEGIN SELECT RAISE(ABORT, 'broken'); END");
-  db.exec("INSERT INTO items (document_id, name) SELECT id, 'i' FROM documents");
-  expect(() => run("daily-picks", "2026-12-02", "2026-12-02", [{ via: "x", count: 9 }])).toThrow(
-    "broken",
-  );
+  db.exec("CREATE TRIGGER broken BEFORE INSERT ON items BEGIN SELECT RAISE(ABORT, 'broken'); END");
+  const again = digestInputSchema.parse({
+    feed: "daily-picks",
+    title: "2026-12-02",
+    period: { start: "2026-12-02", end: "2026-12-02" },
+    topics: [],
+    items: [{ name: "i" }],
+    fetched: [{ via: "x", count: 9 }],
+  });
+  expect(() => upsertDigest(db, again)).toThrow("broken");
   expect(short(coverage(db, "2026-12-02", "2026-12-02", "2026-12-31"))).toEqual(["02 x 5"]);
 });
 

@@ -575,7 +575,8 @@ export function renderPageRequest(
 ): string {
   const asked = status === "asked";
   const label = asked ? "ページ待ち (押すと取り消す)" : "ページにする";
-  const vals = JSON.stringify({ item: id, url, title, status: asked ? "" : "asked" });
+  // Taking it back is a no: a repository seen on many days would return by itself.
+  const vals = JSON.stringify({ item: id, url, title, status: asked ? "declined" : "asked" });
   return `<button type="button" id="page-${id}" class="promote${asked ? " on" : ""}" aria-label="${label}" title="${label}" hx-post="/api/v1/page-requests" hx-vals="${escapeHtml(vals)}" hx-swap="outerHTML">${icon(asked ? "clock" : "file-plus")}</button>`;
 }
 
@@ -609,7 +610,8 @@ function renderArticle(item: SeenItem, view: ItemsView): string {
   const facts = renderFacts(item.entry);
   const host = hostOf(item.url ?? "").replace(/^www\./, "");
   // Many of the older articles were stored with a cut-off address as the name.
-  const unnamed = host !== "" && item.name.startsWith(host) && item.description;
+  const unnamed =
+    !item.entry && host !== "" && item.name.startsWith(host) ? item.description : null;
   const title = unnamed || item.name;
   const about = unnamed ? "" : item.description;
   return `<li class="seen-article">

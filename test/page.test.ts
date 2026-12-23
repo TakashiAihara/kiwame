@@ -238,6 +238,24 @@ test("the detail links out in a new tab, loads nothing from elsewhere and runs n
   );
 });
 
+test("a detail's pictures and links keep their own address and text", () => {
+  const { html } = withDetail(
+    "[![shot <b>](https://b.example.com/i.png) after](https://c.example.com) ![OAuthの図](https://d.example.com/?a=1&amp;b=2) ![](data:2) ![<u>](data:3)",
+  );
+  const out = 'target="_blank" rel="noopener noreferrer">';
+  expect(html).toContain(`<a href="https://c.example.com" ${out}shot &lt;b&gt; after</a>`);
+  expect(html).toContain(`<a href="https://d.example.com/?a=1&amp;b=2" ${out}OAuth の図</a>`);
+  expect(html).not.toContain("data:2");
+  expect(html).toContain("&lt;u&gt;");
+});
+
+test("a detail is stored as it was sent, its spaces counted", () => {
+  const detail = "OAuthの要求\n";
+  const parsed = parse({ topic_key: "k", page: page({ detail }) }).topics[0];
+  expect(parsed && "page" in parsed && parsed.page.detail).toBe(detail);
+  expect(errorsOf(page({ detail: "a".repeat(3000) + " ".repeat(1001) }))).toBeDefined();
+});
+
 test("the detail has no headings, wherever they hide, and a limit", () => {
   for (const heading of ["# a", "a\n\n### b", "a\n===", "> # a", "- ## a"]) {
     expect(errorsOf(page({ detail: heading }))).toEqual(["topics.0.page.detail"]);
@@ -251,10 +269,10 @@ test("the detail has no headings, wherever they hide, and a limit", () => {
 
 test("a snippet shows the words sought as they were written", () => {
   const { db } = withDetail(
-    "before\n\n```http\ngrant_type=`x`\n```\n\n| a | b |\n|---|:-:|\n| 1 | 2 |",
+    "before\n\n```http\ngrant_type=`x`\n~~~ kept\n```\n\n~~~\ny\n~~~\n\n| a | b |\n|-|:-:|\n| 1 | 2 |",
   );
   expect(search(db, "grant_type").map((h) => h.snippet)).toEqual([
-    "before grant_type=`x` | a | b | | 1 | 2 |",
+    "before grant_type=`x` ~~~ kept y | a | b | | 1 | 2 |",
   ]);
 
   const other = openDb(":memory:");

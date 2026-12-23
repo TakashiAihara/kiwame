@@ -147,6 +147,24 @@ test("search finds the person's question and the later answer, not the replaced 
   expect(await hits("original")).toEqual([]);
 });
 
+test("a question asked about an older topic shows in the snippet it was found by", async () => {
+  const { app, send } = setup();
+  await send("/digests", digest({ topic_key: "k", heading: "old", summary: "概要" }));
+  await send("/topics/1/suggestions", { title: "zebra question" });
+  const found = (await (await app.request("/search?q=zebra")).json()) as Record<string, any>;
+  expect(JSON.stringify(found)).toContain("zebra question");
+});
+
+test("a form that cannot be read is refused, not an error of the server", async () => {
+  const { app } = setup();
+  const res = await app.request("/page-requests", {
+    method: "POST",
+    headers: { "content-type": "multipart/form-data" },
+    body: "x",
+  });
+  expect(res.status).toBe(400);
+});
+
 test("bad input is refused and unknown ids are 404", async () => {
   const { app, send, list } = setup();
   await send("/digests", digest(topic("a")));

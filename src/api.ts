@@ -51,9 +51,9 @@ function wantsHtml(c: Context<ApiEnv>): boolean {
 
 // The CLI and agents send JSON, htmx sends a form.
 async function readBody(c: Context<ApiEnv>): Promise<unknown> {
-  if (!(c.req.header("content-type") ?? "").includes("application/json")) return c.req.parseBody();
+  const json = (c.req.header("content-type") ?? "").includes("application/json");
   try {
-    return await c.req.json();
+    return json ? await c.req.json() : await c.req.parseBody();
   } catch {
     return undefined;
   }

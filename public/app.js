@@ -28,10 +28,14 @@ function load(id) {
       unread.set(id, isUnread(topic.querySelector(".triage")));
       window.htmx.process(topic);
       updateCounts();
+      clearSaveError(`load-${id}`);
       return topic;
     })
     .catch(() => {
-      showSaveError("話題を読み込めませんでした。ページを再読み込みしてください。");
+      showSaveError(
+        "話題を読み込めませんでした。もう一度選ぶか、ページを再読み込みしてください。",
+        `load-${id}`,
+      );
       return null;
     })
     .finally(() => loading.delete(id));
@@ -89,9 +93,10 @@ async function markRead(id) {
   }).catch(() => null);
   marking.delete(id);
   if (!response?.ok) {
-    showSaveError("既読を保存できませんでした。ページを再読み込みしてください。");
+    showSaveError("既読を保存できませんでした。ページを再読み込みしてください。", `mark-${id}`);
     return;
   }
+  clearSaveError(`mark-${id}`);
 
   if (handled.get(id) !== before) return;
 
@@ -115,8 +120,8 @@ let shownUnpicked = null;
 function show(id, picked = true) {
   const previous = currentId;
   currentId = id;
+  if (picked && (previous !== id || shownUnpicked === id)) markRead(id);
   shownUnpicked = picked ? null : id;
-  if (picked && previous !== id) markRead(id);
 
   if (previous && previous !== id) {
     rowOf(previous)?.removeAttribute("aria-current");
@@ -181,8 +186,20 @@ function onNewList() {
 }
 
 document.addEventListener("htmx:beforeRequest", (event) => {
-  const id = event.target.closest?.(".triage")?.id.slice("triage-".length);
+  const id = event.detail.requestConfig.path.match(/\/topics\/(\d+)\/triage$/)?.[1];
   if (id) handled.set(id, (handled.get(id) ?? 0) + 1);
+});
+
+// A saved comment sends back only the mark, which says whether the topic counts
+// as read now.
+document.addEventListener("htmx:oobAfterSwap", (event) => {
+  const [, id] = event.detail.elt?.id?.match(/^mark-(\d+)$/) ?? [];
+  if (!id) return;
+
+  const value = isUnread(document.getElementById(`mark-${id}`));
+  const triage = topicOf(id)?.querySelector(".triage");
+  if (triage) triage.dataset.untriaged = String(value);
+  noteUnread(id, value);
 });
 
 document.addEventListener("htmx:afterSettle", (event) => {
@@ -261,30 +278,49 @@ labelTheme();
 
 const saveError = document.getElementById("save-error");
 
-// The address whose request failed: only its own success clears the message.
-let failedPath = null;
+// What failed: only its own success clears the message.
+let failed = null;
 
-function showSaveError(message, path = null) {
-  failedPath = path;
+function showSaveError(message, what) {
+  failed = what;
   saveError.textContent = message;
   saveError.hidden = false;
 }
+function clearSaveError(what) {
+  if (what === failed) saveError.hidden = true;
+}
+
+// Which control sent a request: several save to the same address.
+const senderOf = ({ elt, requestConfig }) => `${requestConfig.path} ${elt.id || elt.name || ""}`;
+
+// The element that loads more rows fires once, so a failed one is put back.
+function retryMoreRows(element) {
+  if (!element.matches(".more-rows")) return false;
+
+  showSaveError("続きを読み込めませんでした。5 秒後にもう一度試します。", "more-rows");
+  setTimeout(() => {
+    clearSaveError("more-rows");
+    const again = element.cloneNode(true);
+    element.replaceWith(again);
+    window.htmx.process(again);
+  }, 5000);
+  return true;
+}
 
 document.addEventListener("htmx:afterRequest", ({ detail }) => {
-  if (detail.successful && detail.requestConfig.path === failedPath) saveError.hidden = true;
+  if (detail.successful) clearSaveError(senderOf(detail));
 });
 document.addEventListener("htmx:sendError", ({ detail }) => {
-  showSaveError(
-    "サーバーに届きませんでした。直前の操作は保存されていません。",
-    detail.requestConfig.path,
-  );
+  if (retryMoreRows(detail.elt)) return;
+  showSaveError("サーバーに届きませんでした。直前の操作は保存されていません。", senderOf(detail));
 });
 document.addEventListener("htmx:responseError", (event) => {
+  if (event.detail.xhr.status !== 401 && retryMoreRows(event.detail.elt)) return;
   showSaveError(
     event.detail.xhr.status === 401
       ? "ログインが切れています。直前の操作は保存されていません。ページを再読み込みしてください。"
       : `エラー (${event.detail.xhr.status}) のため、直前の操作は反映されていません。`,
-    event.detail.requestConfig.path,
+    senderOf(event.detail),
   );
 });
 
@@ -293,15 +329,24 @@ document.addEventListener("htmx:responseError", (event) => {
 // While a date is typed, the browser reports a change for every digit that
 // makes some valid date. Wait until the field is left; a date picked from the
 // calendar applies at once.
-document.addEventListener("keydown", (event) => {
-  if (event.target.type === "date" && event.key !== "Tab") event.target.dataset.typing = "true";
-});
-document.addEventListener("focusout", (event) => {
-  if (!event.target.dataset?.typing) return;
-  delete event.target.dataset.typing;
-  if (event.target.value !== event.target.defaultValue) {
-    event.target.dispatchEvent(new Event("change", { bubbles: true }));
+function applyDate(field) {
+  if (!field.dataset?.typing) return;
+  delete field.dataset.typing;
+  if (field.value !== field.defaultValue) {
+    field.dispatchEvent(new Event("change", { bubbles: true }));
   }
+}
+document.addEventListener("keydown", (event) => {
+  if (event.target.type !== "date" || event.key === "Tab") return;
+  if (event.key === "Enter") {
+    event.preventDefault();
+    applyDate(event.target);
+  } else event.target.dataset.typing = "true";
+});
+document.addEventListener("focusout", (event) => applyDate(event.target));
+// The answer to the first date must not replace the second while it is typed.
+document.addEventListener("htmx:oobBeforeSwap", (event) => {
+  if (event.detail.target.querySelector("[data-typing]")) event.detail.shouldSwap = false;
 });
 
 // Last, because opening a topic from a link already saves its read mark.

@@ -125,7 +125,7 @@ function rangeOf(c: Context<ApiEnv>) {
     via: c.req.query("via") || undefined,
     from: date("from"),
     to: date("to"),
-    offset: Math.max(Math.trunc(Number(c.req.query("offset"))) || 0, 0),
+    offset: Math.min(Math.max(Math.trunc(Number(c.req.query("offset"))) || 0, 0), 1e9),
   };
 }
 

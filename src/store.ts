@@ -311,13 +311,16 @@ type TopicMatch = {
 // The text the words were found in, so that the snippet can show them.
 function matchedText(r: TopicMatch): string {
   if (r.page) {
-    // Only what frames code and tables goes: other marks may be the words sought.
+    // Only the lines that open or close code or rule a table go: other marks may
+    // be the words sought.
     return (r.page_match ?? r.suggestion_match ?? r.summary ?? "")
-      .replace(/^\s*(`{3,}.*|~{3,}.*|[-:| ]*-{3}[-:| ]*)$/gm, "")
+      .split("\n")
+      .filter((l) => !/^ *(```|~~~)[\w-]*$/.test(l) && !(/^[-:| ]+$/.test(l) && l.includes("-")))
+      .join(" ")
       .replace(/\s+/g, " ")
       .trim();
   }
-  return mdToText(r.summary ?? r.body_md ?? "");
+  return mdToText(r.suggestion_match ?? r.summary ?? r.body_md ?? "");
 }
 
 export function search(db: Database, q: string, limit = 50): SearchHit[] {

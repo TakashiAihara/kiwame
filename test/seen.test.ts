@@ -4,7 +4,12 @@ import { createApi, type ApiEnv } from "../src/api.ts";
 import { openDb } from "../src/db.ts";
 import { upsertDigest } from "../src/ingest.ts";
 import { listItems, mentionedIn, repoFacts, type SeenKind } from "../src/item-list.ts";
-import { openPageRequests, pagesByLink, requestStatuses } from "../src/page-requests.ts";
+import {
+  openPageRequests,
+  pagesByLink,
+  requestStatuses,
+  setPageRequest,
+} from "../src/page-requests.ts";
 import { digestInputSchema } from "../src/schema.ts";
 import { linkKey } from "../src/seen.ts";
 import { getDocument } from "../src/store.ts";
@@ -191,9 +196,59 @@ test("the button says whether a page was asked for, and pressing it again takes 
     title: 'a "b"',
     status: "asked",
   });
-  expect(vals(renderPageRequest(entry, "asked")).status).toBe("");
+  expect(vals(renderPageRequest(entry, "asked")).status).toBe("declined");
   expect(renderPageRequest(entry, "asked")).toContain("ページ待ち");
   expect(renderPageRequest(entry, "declined")).toContain("ページにする");
+});
+
+test("releases and issues of a repository are things of their own", () => {
+  const own = "https://github.com/O/n";
+  expect(
+    ["", ".git", "/", "/tree/main/a", "/blob/main/README.md"].map((p) => linkKey(own + p)),
+  ).toEqual(Array(5).fill("github.com/o/n"));
+  const others = ["/issues/1", "/issues/2", "/releases/tag/v1", "/releases/tag/v2"];
+  expect(new Set(others.map((p) => linkKey(own + p))).size).toBe(4);
+  expect(linkKey("https://a.jp/?q=a%26b%3Dc")).not.toBe(linkKey("https://a.jp/?q=a&b=c"));
+  expect(linkKey("https://a.jp/p?fbclid=1&gclid=2&utm_source=x&id=3")).toBe("a.jp/p?id=3");
+});
+
+test("asking again under the same key takes the newer address and title", () => {
+  const { db } = setup();
+  const ask = (url: string, title: string) => setPageRequest(db, { url, title, status: "asked" });
+  ask("https://a.jp/p", "old");
+  ask("https://a.jp/p?utm_source=x", "new");
+  expect(openPageRequests(db, "2026-12-21")).toEqual([
+    { url: "https://a.jp/p?utm_source=x", title: "new", reason: "asked" },
+  ]);
+});
+
+test("a registration without the seen entries keeps them, an empty one clears them", () => {
+  const { db, register } = setup();
+  const count = () => listItems(db, { kind: "repo", limit: 9, offset: 0 }).total;
+  register("2026-12-20", { seen: { repos: [repo("o/n")] } });
+  register("2026-12-20", {});
+  expect(count()).toBe(1);
+  register("2026-12-20", { seen: {} });
+  expect(count()).toBe(0);
+});
+
+test("registering an old day again does not bring its words back", () => {
+  const { db, register } = setup();
+  const day = (d: string, about: string, stars: number) =>
+    register(d, { seen: { repos: [{ ...repo("o/n", { stars, seen_in: [URL_A] }), about }] } });
+  day("2026-12-19", "old", 1);
+  day("2026-12-20", "new", 2);
+  day("2026-12-19", "old", 1);
+  expect(mentionedIn(db, [URL_A])).toEqual([{ kind: "repo", name: "o/n", about: "new" }]);
+  expect(repoFacts(db, "https://github.com/o/n")?.stars).toBe(2);
+});
+
+test("a typed article keeps a title that starts with its site's name", () => {
+  const { register, html } = setup();
+  const title = "a.example.com の書き方";
+  register("2026-12-20", { seen: { articles: [{ via, title, url: URL_A, about: "about it" }] } });
+  expect(html("article")).toContain(`${title}</a></h3>`);
+  expect(html("article")).toContain("<p>about it</p>");
 });
 
 test("a repository seen on three days in two weeks is listed until declined", () => {
@@ -208,6 +263,8 @@ test("a repository seen on three days in two weeks is listed until declined", ()
   const titles = (today: string) => openPageRequests(db, today).map((r) => [r.title, r.reason]);
   expect(titles("2026-12-21")).toEqual([["o/often", "recurring"]]);
   expect(titles("2026-12-22")).toEqual([]);
+  // Days still to come do not count.
+  expect(titles("2026-12-19")).toEqual([]);
 
   const source = { via: ["x"], title: "s", url: "https://github.com/o/often" } as never;
   const other = setup();

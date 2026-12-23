@@ -76,6 +76,13 @@ test("a topic is found by any place it came from, the older ones by their feed",
   expect(names({ via: "qiita" })).toEqual(["urgent"]);
   expect(names({ via: "zenn" })).toEqual(["better", "useful"]);
   expect(listVias(db)).toEqual(["qiita", "x", "zenn"]);
+
+  // A feed without a place of its own goes by its name.
+  const topics = [old("lone")];
+  upsertDigest(db, digestInputSchema.parse({ feed: "my-feed", title: "t", topics }));
+  expect(listVias(db)).toContain("my-feed");
+  expect(names({ via: "my-feed" })).toEqual(["lone"]);
+  expect(names({ via: "x-osusume" })).toEqual([]);
 });
 
 test("registration dates are Japan's, and an imported topic keeps its original date", () => {

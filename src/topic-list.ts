@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { SCORE_LABEL, URGENT_FROM, type Scores } from "./page.ts";
 import { getTopics, REGISTERED_ON, UNTRIAGED_COND, type TopicFull } from "./store.ts";
-import { FEED_VIA, feedsOf } from "./via.ts";
+import { feedsOf, viasOf } from "./via.ts";
 
 export const TOPIC_SORTS = {
   total: "総合",
@@ -43,7 +43,7 @@ export function listVias(db: Database): string[] {
           OR EXISTS (SELECT 1 FROM items WHERE document_id = d.id AND via IS NULL)`,
     )
     .all()
-    .flatMap((r) => FEED_VIA[r.feed] ?? []);
+    .flatMap((r) => viasOf(r.feed, null));
   const vias = db
     .query<{ value: string }, []>(
       `SELECT DISTINCT v.value FROM topics t, json_each(t.page, '$.sources') s, json_each(s.value, '$.via') v
