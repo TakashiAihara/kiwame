@@ -564,7 +564,7 @@ function renderPromotion(item: SeenItem, view: ItemsView): string {
   const topicId = view.pages.get(link);
   return topicId === undefined
     ? renderPageRequest({ id: item.id, url, title: item.name }, view.requests.get(link))
-    : `<a class="promote has-page" href="/#topic-${topicId}" aria-label="ページを開く" title="ページを開く">${icon("file-text")}</a>`;
+    : `<a class="has-page" href="/#topic-${topicId}">${icon("file-text")}ページを読む</a>`;
 }
 
 function outLink(url: string | null, html: string): string {

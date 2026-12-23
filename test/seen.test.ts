@@ -8,7 +8,7 @@ import { openPageRequests, pagesByLink, requestStatuses } from "../src/page-requ
 import { digestInputSchema } from "../src/schema.ts";
 import { linkKey } from "../src/seen.ts";
 import { getDocument } from "../src/store.ts";
-import { renderItemsPage, renderTopic } from "../src/web.ts";
+import { renderItemsPage, renderPageRequest, renderTopic } from "../src/web.ts";
 import { page } from "./page.ts";
 
 const via = ["x"];
@@ -144,6 +144,21 @@ test("asking puts an entry on the list until its page exists or the request is t
     topics: [{ topic_key: "k", page: page({ sources: [{ via: ["x"], title: "s", url: URL_A }] }) }],
   });
   expect(await open()).toEqual([]);
+});
+
+test("the button says whether a page was asked for, and pressing it again takes that back", () => {
+  const entry = { id: 7, url: URL_A, title: 'a "b"' };
+  const vals = (html: string) =>
+    JSON.parse(html.match(/hx-vals="([^"]*)"/)![1]!.replaceAll("&quot;", '"'));
+  expect(vals(renderPageRequest(entry, undefined))).toEqual({
+    item: 7,
+    url: URL_A,
+    title: 'a "b"',
+    status: "asked",
+  });
+  expect(vals(renderPageRequest(entry, "asked")).status).toBe("");
+  expect(renderPageRequest(entry, "asked")).toContain("ページ待ち");
+  expect(renderPageRequest(entry, "declined")).toContain("ページにする");
 });
 
 test("a repository seen on three days in two weeks is listed until declined", () => {

@@ -80,6 +80,25 @@ test("a thing seen on several days is listed once, as last described", () => {
   expect(repos.items[1]).toMatchObject({ days: 1 });
 });
 
+test("the older terms, and entries without a link or a unique name, are not lost", () => {
+  const { db, names, html } = setup();
+  expect(names("term", { to: "2026-12-11" })).toEqual(["word"]);
+  db.exec("UPDATE items SET url = NULL WHERE name IN ('first', 'second', 'post')");
+  expect(names("article")).toEqual(["again", "post", "first", "second"]);
+  expect(html("repo")).toContain("2 日</span>");
+  expect(html("repo").match(/日<\/span>/g)).toHaveLength(1);
+});
+
+test("names and descriptions from feeds are escaped on every page", () => {
+  const { db, html } = setup();
+  db.exec("UPDATE items SET name = '<i>' || name, description = '<u>x', entry = NULL");
+  for (const kind of ["article", "repo", "tool", "term"] as const) {
+    expect(html(kind)).toContain("&lt;i&gt;");
+    expect(html(kind)).toContain("&lt;u&gt;");
+    expect(html(kind)).not.toMatch(/<[iu]>/);
+  }
+});
+
 test("a list narrows by place and day", () => {
   const { db, list, names } = setup();
   expect(names("article", { via: "hatebu" })).toEqual(["first", "second"]);
@@ -121,6 +140,7 @@ test("an article named by a cut-off address goes by its description", () => {
   );
   expect(html("article")).toContain("What it says</a></h3>");
   expect(html("article")).not.toContain("a.example.com/seco<");
+  expect(html("article").match(/What it says/g)).toHaveLength(1);
 });
 
 test("a description gets its spaces, and a name without a link is plain text", () => {

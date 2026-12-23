@@ -1045,6 +1045,9 @@ a.source:hover {
 .seen-card .promote {
   margin: -4px -8px 0 0;
 }
+.seen-card .has-page {
+  margin-top: -4px;
+}
 .seen-article p,
 .seen-card p {
   margin: 4px 0 0;
@@ -1133,8 +1136,19 @@ a.source:hover {
   background: var(--accent-soft);
   color: var(--accent);
 }
-.promote.has-page {
+.has-page {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
   color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
 }
 @media (max-width: 720px) {
   .site-header {
