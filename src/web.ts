@@ -384,7 +384,7 @@ export function renderTopic(t: TopicView): string {
   const rest = sections.filter((s) => ![lead, reason, action, detail].some((g) => g.includes(s)));
   return `<article class="topic" id="topic-${t.id}" tabindex="-1" hidden>
   <div class="topic-scroll">
-    <a class="back" href="#">← 話題の一覧</a>
+    <a class="back" href="#">← 話題の一覧 (残り <b data-left></b>)</a>
     <span class="cat ${categoryClass(t.category)}">${escapeHtml(t.category ?? "区分なし")}</span>
     <h2>${escapeHtml(t.heading)}</h2>
     <div class="topic-grid">
@@ -404,8 +404,8 @@ export function renderTopic(t: TopicView): string {
   </div>
   <footer class="topic-bar">
     ${renderTriage(t, false)}
+    <span class="steps"><button type="button" data-step="-1">‹ 前</button><button type="button" class="next" data-step="1">次 ›</button></span>
     ${renderNoteForms(t)}
-    <span class="steps"><button type="button" data-step="-1">‹ 前</button><button type="button" data-step="1">次 ›</button></span>
   </footer>
 </article>`;
 }
@@ -424,7 +424,7 @@ function renderTopicToolbar(topics: TopicView[]): string {
     )
     .join("\n");
   return `<div class="toolbar">
-  <span class="toolbar-progress"><span id="left-count">残り <b>${untriaged}</b> / ${topics.length}</span>
+  <span class="toolbar-progress"><span id="left-count">残り <b data-left>${untriaged}</b> / ${topics.length}</span>
     <progress id="done-bar" max="${Math.max(topics.length, 1)}" value="${topics.length - untriaged}" aria-label="仕分け済み"></progress></span>
   <span class="chips">
     <button type="button" class="chip" data-filter-untriaged aria-pressed="false">未仕分けだけ</button>

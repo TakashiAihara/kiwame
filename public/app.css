@@ -111,6 +111,11 @@ h2 {
   white-space: nowrap;
 }
 
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
 .page-head {
   display: flex;
   align-items: center;
@@ -655,6 +660,11 @@ a.source:hover {
 .steps {
   display: flex;
   gap: 6px;
+}
+.steps .next {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .doc-items {

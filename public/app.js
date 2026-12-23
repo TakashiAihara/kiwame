@@ -45,13 +45,13 @@ for (const button of document.querySelectorAll("[data-step]")) {
 // ---- counts and filters ----
 
 function updateCounts() {
-  const left = document.querySelector("#left-count b");
-  if (!left) return;
+  if (rows.length === 0) return;
 
   const untriaged = rows.filter(isUntriaged).length;
-  left.textContent = String(untriaged);
+  for (const left of document.querySelectorAll("[data-left]")) left.textContent = String(untriaged);
   document.getElementById("done-bar").value = rows.length - untriaged;
 }
+updateCounts();
 
 // Runs only when a filter is clicked, so a topic that has just been triaged
 // stays in the list instead of vanishing.
