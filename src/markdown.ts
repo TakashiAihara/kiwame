@@ -41,3 +41,19 @@ export function mdToText(md: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+export type MdSection = { title: string; body: string };
+
+// Splits body text at its headings so the UI can place each part by role.
+// Titles lose their leading emoji; text before the first heading has title "".
+export function splitSections(md: string): MdSection[] {
+  const sections: MdSection[] = [{ title: "", body: "" }];
+  for (const token of marked.lexer(md)) {
+    if (token.type === "heading") {
+      sections.push({ title: token.text.replace(/^[^\p{L}\p{N}]+/u, "").trim(), body: "" });
+    } else {
+      sections.at(-1)!.body += token.raw;
+    }
+  }
+  return sections.filter((s) => s.body.trim() !== "");
+}

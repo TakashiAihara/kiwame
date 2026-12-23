@@ -2,16 +2,30 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { loadConfig, type Config } from "./config.ts";
-import { openDb } from "./db.ts";
+import { nowIso, openDb } from "./db.ts";
 import { createApi, type ApiEnv } from "./api.ts";
-import { getDocument, listDocuments, listFeeds, search } from "./store.ts";
-import { renderDetailPage, renderListPage, renderSearchPage, type ListView } from "./web.ts";
+import { getTopics, search } from "./store.ts";
+import { listItems, mentionedIn, repoFacts, type ItemFilter, type SeenKind } from "./item-list.ts";
+import { pagesByLink, requestStatuses } from "./page-requests.ts";
+import { isTopicSort, listTopics, listVias, type TopicFilter } from "./topic-list.ts";
+import {
+  renderItemsPage,
+  renderSearchPage,
+  renderTopic,
+  renderTopicsPage,
+  SEEN_PAGES,
+  HEAD_COMMON,
+  type RepoFacts,
+} from "./web.ts";
 import { escapeHtml } from "./html.ts";
+import { favicon } from "./favicon.ts";
 import htmxJsPath from "../public/htmx.min.js" with { type: "file" };
+import appJsPath from "../public/app.js" with { type: "file" };
 import appCssPath from "../public/app.css" with { type: "file" };
 
 const STATIC_FILES: Record<string, string> = {
   "/static/htmx.min.js": htmxJsPath,
+  "/static/app.js": appJsPath,
   "/static/app.css": appCssPath,
 };
 
@@ -42,7 +56,8 @@ app.use("*", async (c, next) => {
   ) {
     return next();
   }
-  if (c.req.path.startsWith("/api/")) {
+  // htmx would follow a redirect and put nothing where the list was.
+  if (c.req.path.startsWith("/api/") || c.req.header("hx-request") === "true") {
     return c.json({ error: "unauthorized" }, 401);
   }
   return c.redirect("/login");
@@ -53,13 +68,16 @@ app.get("/login", (c) => {
   return c.html(`<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>kiwame — login</title>
+${HEAD_COMMON}
 <link rel="stylesheet" href="/static/app.css">
 </head><body class="login-body">
 <main class="login-box">
   <h1>kiwame</h1>
   ${error ? `<p class="login-error">${escapeHtml(error)}</p>` : ""}
   <form method="post" action="/login">
-    <input type="password" name="token" placeholder="API トークン" autocomplete="current-password" required autofocus>
+    <label for="token">アクセスキー</label>
+    <input type="password" id="token" name="token" autocomplete="current-password" aria-describedby="token-help" required autofocus>
+    <p id="token-help" class="login-help">この画面を開くための共通の鍵です。サーバーに <code>KIWAME_API_TOKEN</code> として設定した値を入れます。一度入れると 30 日間は聞かれません。</p>
     <button type="submit">ログイン</button>
   </form>
 </main></body></html>`);
@@ -69,7 +87,7 @@ app.post("/login", async (c) => {
   const body = await c.req.parseBody();
   const token = typeof body.token === "string" ? body.token : "";
   if (config.apiToken && token !== config.apiToken) {
-    return c.redirect("/login?error=" + encodeURIComponent("トークンが違います"));
+    return c.redirect("/login?error=" + encodeURIComponent("アクセスキーが違います"));
   }
   if (config.apiToken) {
     setCookie(c, "kiwame_token", config.apiToken, {
@@ -90,36 +108,78 @@ app.get("/static/*", (c) => {
   return new Response(file, { headers: { "content-type": `${type}; charset=utf-8` } });
 });
 
+app.get("/favicon/:host", (c) => favicon(c.req.param("host")));
+
 app.route("/api/v1", createApi());
 
-const PAGE_SIZE = 50;
+const TOPICS_PER_PAGE = 100;
+const ITEMS_PER_PAGE = 100;
+const SORT_COOKIE = "kiwame_sort";
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+// What both lists take from the address.
+function rangeOf(c: Context<ApiEnv>) {
+  const date = (name: string) => c.req.queries(name)?.find((v) => DATE.test(v));
+  return {
+    via: c.req.query("via") || undefined,
+    from: date("from"),
+    to: date("to"),
+    offset: Math.max(Math.trunc(Number(c.req.query("offset"))) || 0, 0),
+  };
+}
 
 app.get("/", (c) => {
-  const feed = c.req.query("feed") || "";
-  const untriaged = c.req.query("untriaged") === "1" || c.req.query("untriaged") === "true";
-  const offset = Math.max(Number(c.req.query("offset") ?? "0") || 0, 0);
-  const { documents, total } = listDocuments(db, {
-    feed: feed || undefined,
-    untriaged,
-    limit: PAGE_SIZE,
-    offset,
-  });
-  const view: ListView = {
-    documents,
-    total,
-    limit: PAGE_SIZE,
-    offset,
-    feeds: listFeeds(db),
-    feed,
-    untriaged,
+  const asked = c.req.query("sort");
+  if (isTopicSort(asked)) {
+    setCookie(c, SORT_COOKIE, asked, { path: "/", sameSite: "Lax", maxAge: 60 * 60 * 24 * 365 });
+  }
+  const filter: TopicFilter = {
+    ...rangeOf(c),
+    categories: c.req.queries("category") ?? [],
+    // The form sends a hidden 0 before the checkbox's 1, so the last one counts.
+    unread: (c.req.queries("unread")?.at(-1) ?? "1") === "1",
+    since: c.req.queries("since")?.find((v) => TIME.test(v)) ?? nowIso(),
+    sort: [asked, getCookie(c, SORT_COOKIE)].find(isTopicSort) ?? "total",
+    limit: TOPICS_PER_PAGE,
   };
-  return c.html(renderListPage(view));
+  return c.html(renderTopicsPage({ filter, list: listTopics(db, filter), vias: listVias(db) }));
 });
 
-app.get("/digest/:id", (c) => {
-  const doc = getDocument(db, c.req.param("id"));
-  if (!doc) return c.notFound();
-  return c.html(renderDetailPage(doc, config.outlineWebUrl));
+for (const [kind, { path }] of Object.entries(SEEN_PAGES) as [SeenKind, { path: string }][]) {
+  app.get(path, (c) => {
+    const filter: ItemFilter = {
+      kind,
+      ...rangeOf(c),
+      name: c.req.query("name") || undefined,
+      limit: ITEMS_PER_PAGE,
+    };
+    return c.html(
+      renderItemsPage({
+        filter,
+        list: listItems(db, filter),
+        vias: listVias(db),
+        pages: pagesByLink(db),
+        requests: requestStatuses(db),
+      }),
+    );
+  });
+}
+
+// Addresses from when topics were grouped by digest; the browser keeps #topic-<id>.
+app.get("/digest/:id", (c) => c.redirect("/"));
+
+// The reader pane's content; the list pages link to it by #topic-<id>.
+app.get("/topics/:id", (c) => {
+  const [topic] = getTopics(db, [Number(c.req.param("id"))]);
+  if (!topic) return c.notFound();
+  const repos = new Map<string, RepoFacts>();
+  for (const { url } of topic.sources) {
+    const facts = url && repoFacts(db, url);
+    if (facts) repos.set(url, facts);
+  }
+  const urls = topic.sources.flatMap((s) => s.url ?? []);
+  return c.html(renderTopic(topic, { repos, mentions: mentionedIn(db, urls) }));
 });
 
 app.get("/search", (c) => {

@@ -186,17 +186,15 @@ describe("triage and tags", () => {
   });
 });
 
-describe("htmx fragments", () => {
-  test("GET /digests with HX-Request returns HTML rows", async () => {
-    const app = makeApp(openDb(":memory:"));
-    await postDigest(app, digest());
-    const res = await app.request("/api/v1/digests", { headers: { "hx-request": "true" } });
-    expect(res.status).toBe(200);
-    const html = await res.text();
-    expect(html).toContain("digest-table");
-    expect(html).toContain("はてブ 人気 テクノロジー 抽出 2026-12-08");
-  });
+test("a digest without topics has nothing left to triage", async () => {
+  const app = makeApp(openDb(":memory:"));
+  await postDigest(app, digest({ topics: [] }));
+  const res = await app.request("/api/v1/digests");
+  const { documents } = (await res.json()) as { documents: { untriaged_count: number }[] };
+  expect(documents[0]?.untriaged_count).toBe(0);
+});
 
+describe("htmx fragments", () => {
   test("PATCH triage with HX-Request returns the triage fragment", async () => {
     const app = makeApp(openDb(":memory:"));
     await postDigest(app, digest());
@@ -214,6 +212,16 @@ describe("htmx fragments", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain(`id="triage-${topicId}"`);
-    expect(html).toContain("on");
+    expect(html).toContain('data-untriaged="false"');
+    expect(html.match(/class="star on"/g)).toHaveLength(5);
+
+    // The current star sends an empty value, which clears the rating.
+    expect(html).toContain(`hx-vals='{"interest":""}'`);
+    const cleared = await app.request(`/api/v1/topics/${topicId}/triage`, {
+      method: "PATCH",
+      headers: { "hx-request": "true", "content-type": "application/x-www-form-urlencoded" },
+      body: "interest=",
+    });
+    expect(await cleared.text()).toContain('data-untriaged="true"');
   });
 });

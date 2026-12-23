@@ -1,6 +1,6 @@
 import { OutlineApi, type OutlineDocInfo, type OutlineDocMeta } from "./outline.ts";
 import { detectFormat, parseOutlineDocument } from "./parse-outline.ts";
-import type { DigestInput } from "./schema.ts";
+import type { MarkdownDigestInput } from "./schema.ts";
 
 export const IMPORT_COLLECTIONS = [
   { id: "5e6fd328-937c-4899-b945-55944f953ddb", name: "個人開発・技術の実践" },
@@ -12,7 +12,7 @@ export type ImportCandidate = {
   outlineDocId: string;
   title: string;
   collection: string;
-  digest: DigestInput;
+  digest: MarkdownDigestInput;
   // 管理データ "次回の起点" crawl cursor carried over from the Outline doc;
   // the newest value per feed becomes that feed's cursor setting.
   next_since?: string | undefined;
@@ -116,7 +116,7 @@ export async function buildImportPlan(
       return;
     }
     const digest = outcome.digest;
-    const payload: DigestInput = {
+    const payload: MarkdownDigestInput = {
       id: info.id,
       feed: digest.feed,
       title: digest.title,

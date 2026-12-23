@@ -6,7 +6,7 @@ import { OutlineApi } from "./outline.ts";
 import { buildImportPlan } from "./import-outline.ts";
 import { parseOutlineDocument, type OutlineDocRef } from "./parse-outline.ts";
 import { loadConfig } from "./config.ts";
-import type { DigestInput } from "./schema.ts";
+import type { MarkdownDigestInput } from "./schema.ts";
 
 const program = new Command();
 program
@@ -93,7 +93,7 @@ program
         process.exit(1);
       }
       const d = outcome.digest;
-      const payload: DigestInput = {
+      const payload: MarkdownDigestInput = {
         feed: o.feed,
         title: o.title,
         topics: d.topics,
@@ -177,6 +177,71 @@ exportCmd
     const qs = o.since ? `?since=${encodeURIComponent(o.since)}` : "";
     const result = await apiFetch<{ documents: unknown[] }>(opts(cmd), `/export/digests${qs}`);
     printJson(result.documents);
+  });
+
+program
+  .command("suggestions")
+  .description("List task candidates and questions, each with its topic body and source URLs")
+  .option("--kind <kind>", "task or question")
+  .option("--status <status>", "candidate, dispatched, done or dismissed")
+  .option("--unanswered", "only questions waiting for an answer")
+  .action(async (o: { kind?: string; status?: string; unanswered?: boolean }, cmd: Command) => {
+    const params = new URLSearchParams();
+    if (o.kind) params.set("kind", o.kind);
+    if (o.status) params.set("status", o.status);
+    if (o.unanswered) params.set("unanswered", "1");
+    const result = await apiFetch<{ suggestions: unknown[] }>(opts(cmd), `/suggestions?${params}`);
+    printJson(result.suggestions);
+  });
+
+program
+  .command("page-requests")
+  .description("List what still needs a page: asked for, or seen on several days")
+  .action(async (_o: unknown, cmd: Command) => {
+    printJson((await apiFetch<{ requests: unknown[] }>(opts(cmd), "/page-requests")).requests);
+  });
+
+program
+  .command("decline-page")
+  .description("Record that something needs no page, so that it is not listed again")
+  .argument("<url>", "its address")
+  .argument("<title>", "its name")
+  .action(async (url: string, title: string, _o: unknown, cmd: Command) => {
+    printJson(
+      await apiFetch(opts(cmd), "/page-requests", {
+        method: "POST",
+        body: { url, title, status: "declined" },
+      }),
+    );
+  });
+
+program
+  .command("coverage")
+  .description("Show which places were researched on which days")
+  .requiredOption("--from <date>", "first day (YYYY-MM-DD)")
+  .requiredOption("--to <date>", "last day (YYYY-MM-DD)")
+  .option("--missing", "only the days and places not done yet")
+  .action(async (o: { from: string; to: string; missing?: boolean }, cmd: Command) => {
+    const params = new URLSearchParams({ from: o.from, to: o.to });
+    const result = await apiFetch<{ coverage: { done: boolean }[] }>(
+      opts(cmd),
+      `/coverage?${params}`,
+    );
+    printJson(o.missing ? result.coverage.filter((row) => !row.done) : result.coverage);
+  });
+
+program
+  .command("result")
+  .description("Write back an answer or a new status for one suggestion")
+  .argument("<id>", "suggestion id")
+  .option("--answer <text>", "answer as plain text")
+  .option("--status <status>", "candidate, dispatched, done or dismissed")
+  .action(async (id: string, o: { answer?: string; status?: string }, cmd: Command) => {
+    const result = await apiFetch(opts(cmd), `/suggestions/${encodeURIComponent(id)}/result`, {
+      method: "POST",
+      body: o,
+    });
+    printJson(result);
   });
 
 const settingsCmd = program.command("settings").description("Read and write user settings");

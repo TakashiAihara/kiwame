@@ -8,3 +8,13 @@ declare module "*.css" {
   const path: string;
   export default path;
 }
+
+declare module "*/app.js" {
+  const path: string;
+  export default path;
+}
+
+declare module "*.svg" {
+  const text: string;
+  export default text;
+}

@@ -57,6 +57,14 @@ CREATE TABLE IF NOT EXISTS items (
 );
 CREATE INDEX IF NOT EXISTS idx_items_document ON items(document_id, position);
 
+CREATE TABLE IF NOT EXISTS page_requests (
+  link TEXT PRIMARY KEY,
+  url TEXT NOT NULL,
+  title TEXT NOT NULL,
+  status TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS triage (
   topic_id INTEGER PRIMARY KEY REFERENCES topics(id) ON DELETE CASCADE,
   interest INTEGER CHECK (interest BETWEEN 1 AND 5),
@@ -101,6 +109,13 @@ CREATE TABLE IF NOT EXISTS ingest_runs (
 `,
 ];
 
+function addColumn(db: Database, table: string, definition: string): void {
+  const columns = db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all();
+  if (!columns.some((c) => c.name === definition.split(" ")[0])) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${definition}`);
+  }
+}
+
 export function openDb(path: string): Database {
   if (path !== ":memory:") {
     mkdirSync(dirname(path), { recursive: true });
@@ -111,9 +126,17 @@ export function openDb(path: string): Database {
   for (const sql of MIGRATIONS) {
     db.exec(sql);
   }
+  addColumn(db, "topics", "page TEXT");
+  addColumn(db, "documents", "fetched TEXT");
+  addColumn(db, "items", "via TEXT");
+  addColumn(db, "items", "entry TEXT");
   return db;
 }
 
 export function nowIso(): string {
   return new Date().toISOString();
+}
+
+export function todayInJapan(): string {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(new Date());
 }
