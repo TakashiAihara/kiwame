@@ -5,7 +5,13 @@ import { loadConfig, type Config } from "./config.ts";
 import { openDb } from "./db.ts";
 import { createApi, type ApiEnv } from "./api.ts";
 import { getDocument, listDocuments, listFeeds, search } from "./store.ts";
-import { renderDetailPage, renderListPage, renderSearchPage, type ListView } from "./web.ts";
+import {
+  renderDetailPage,
+  renderListPage,
+  renderSearchPage,
+  THEME_SCRIPT,
+  type ListView,
+} from "./web.ts";
 import { escapeHtml } from "./html.ts";
 import { favicon } from "./favicon.ts";
 import htmxJsPath from "../public/htmx.min.js" with { type: "file" };
@@ -56,6 +62,7 @@ app.get("/login", (c) => {
   return c.html(`<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>kiwame — login</title>
+${THEME_SCRIPT}
 <link rel="stylesheet" href="/static/app.css">
 </head><body class="login-body">
 <main class="login-box">

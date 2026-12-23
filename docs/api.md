@@ -36,10 +36,14 @@
 
 ### suggestions (Phase 2〜)
 
-| メソッド | パス                    | 用途                                                   |
-| -------- | ----------------------- | ------------------------------------------------------ |
-| GET      | /topics/:id/suggestions | タスク候補・Question 候補の一覧                        |
-| POST     | /suggestions/:id/result | セッション側が結果 (Answer・タスク化結果) を登録し戻す |
+| メソッド | パス                    | 用途                                                                                   |
+| -------- | ----------------------- | -------------------------------------------------------------------------------------- |
+| GET      | /topics/:id/suggestions | タスク候補・Question 候補の一覧                                                        |
+| POST     | /topics/:id/suggestions | ユーザーの質問を足す `{title}`                                                         |
+| GET      | /suggestions            | 全話題の候補。`kind` / `status` / `unanswered=1` で絞る。話題の本文と出典の URL を含む |
+| POST     | /suggestions/:id/result | 結果を登録し戻す `{answer, status}`                                                    |
+
+status: `candidate` = 出ただけ / `dispatched` = ユーザーが「やる」を選んだ / `done` = 終わった / `dismissed` = 消した
 
 ## 登録 CLI (案)
 
@@ -53,6 +57,8 @@
 | `kiwame export digest --id <id>`                           | ダイジェスト内容の export                                                                |
 | `kiwame export digests --since <date>`                     | ダイジェスト内容の一括 export                                                            |
 | `kiwame settings get` / `kiwame settings set <key> <json>` | ユーザー設定の読み書き                                                                   |
+| `kiwame suggestions --unanswered`                          | 回答待ちの質問を、話題の本文と出典つきで出す                                             |
+| `kiwame result <id> --answer <text>`                       | 回答を書き戻す                                                                           |
 | `kiwame import-outline`                                    | 一度きりの移行ツール (docs/migration.md)。通常運用では使わない                           |
 
 ## publish pipeline 側の改修 (Phase 1 に含む)

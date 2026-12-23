@@ -1,15 +1,26 @@
 :root {
-  --bg: #fafaf9;
-  --surface: #ffffff;
-  --sunken: #f5f5f4;
-  --border: #e7e5e4;
-  --control: #8a837e;
-  --text: #1c1917;
-  --muted: #68625d;
-  --accent: #0f766e;
-  --accent-soft: #e6f5f2;
-  --star: #b45309;
-  --danger: #b91c1c;
+  color-scheme: light dark;
+  --bg: light-dark(#e9e6e0, #171614);
+  --surface: light-dark(#f7f5f1, #211f1d);
+  --sunken: light-dark(#e2ded7, #2b2926);
+  --border: light-dark(#d5d0c8, #3a3733);
+  --control: light-dark(#7d766f, #8f8880);
+  --text: light-dark(#1f1c19, #e7e3dd);
+  --muted: light-dark(#5c5650, #aaa39a);
+  --accent: light-dark(#0b625b, #5cc8bb);
+  --on-accent: light-dark(#ffffff, #0d2623);
+  --accent-soft: light-dark(#d5e6e1, #1d3733);
+  --star: light-dark(#9a4306, #f0a94b);
+  --danger: light-dark(#a81c1c, #f48f8f);
+  --on-danger: light-dark(#ffffff, #2d0c0c);
+  --info: light-dark(#1d4ed8, #93b4f8);
+  --knowledge: light-dark(#7420bd, #cda2f5);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 * {
@@ -44,6 +55,17 @@ button {
   outline-offset: 1px;
 }
 
+button:active:not(:disabled),
+.tile:active,
+.row:active {
+  opacity: 0.65;
+}
+
+h1,
+h2 {
+  overflow-wrap: anywhere;
+}
+
 .container {
   max-width: 1440px;
   margin: 0 auto;
@@ -76,7 +98,17 @@ button {
   border: 1px solid var(--control);
   border-radius: 6px;
   font: inherit;
+  color: inherit;
   background: var(--surface);
+}
+
+.theme-toggle {
+  margin-left: auto;
+  padding: 4px 12px;
+  border: 1px solid var(--control);
+  border-radius: 6px;
+  background: none;
+  white-space: nowrap;
 }
 
 .page-head {
@@ -303,7 +335,7 @@ progress::-moz-progress-bar {
 .triage-btn.on {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 .keys {
   margin-left: auto;
@@ -335,7 +367,7 @@ kbd {
   display: block;
   padding: 8px 16px 9px;
   border-bottom: 1px solid var(--border);
-  border-left: 3px solid transparent;
+
   color: var(--text);
   text-decoration: none;
 }
@@ -343,7 +375,6 @@ kbd {
   background: var(--sunken);
 }
 .row[aria-current="true"] {
-  border-left-color: var(--accent);
   background: var(--accent-soft);
 }
 .row:focus-visible {
@@ -373,14 +404,14 @@ kbd {
   white-space: nowrap;
 }
 .cat-correspond {
-  color: #b91c1c;
+  color: var(--danger);
   font-weight: 600;
 }
 .cat-adopt {
-  color: #1d4ed8;
+  color: var(--info);
 }
 .cat-knowledge {
-  color: #7e22ce;
+  color: var(--knowledge);
 }
 .cat-none {
   color: var(--muted);
@@ -484,15 +515,12 @@ kbd {
 .md img {
   max-width: 100%;
 }
-.sources {
-  display: grid;
-  gap: 6px;
+.source + .source {
+  border-top: 1px solid var(--border);
 }
 .source {
   display: grid;
-  padding: 7px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  padding: 8px 0;
   color: var(--text);
   font-size: 13px;
   line-height: 1.5;
@@ -500,11 +528,83 @@ kbd {
   text-decoration: none;
 }
 a.source:hover {
-  border-color: var(--accent);
+  color: var(--accent);
 }
 .source-host {
   color: var(--muted);
   font-size: 12px;
+}
+
+.tasks ul,
+.questions dl {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.tasks ul {
+  margin: 0;
+}
+.tasks li,
+.qa dt {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.tasks li {
+  padding: 7px 0;
+}
+.tasks li span,
+.qa dt span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.tasks li + li,
+.qa + .qa {
+  border-top: 1px solid var(--border);
+}
+.qa {
+  padding: 8px 0;
+}
+.qa dt {
+  font-weight: 600;
+}
+.qa.mine dt span::before {
+  content: "自分の質問";
+  margin-right: 6px;
+  color: var(--accent);
+  font-size: 12px;
+}
+.qa dd {
+  margin: 2px 0 0;
+}
+.qa .waiting {
+  color: var(--star);
+}
+.qa .md p {
+  margin: 0;
+}
+.pick {
+  padding: 2px 12px;
+  border: 1px solid var(--control);
+  border-radius: 999px;
+  background: none;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.pick.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.dismiss {
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
 }
 
 .topic-bar {
@@ -649,7 +749,7 @@ a.source:hover {
   padding: 10px 16px;
   border-radius: 8px;
   background: var(--danger);
-  color: #fff;
+  color: var(--on-danger);
 }
 
 /* ---- login ---- */
@@ -686,7 +786,7 @@ a.source:hover {
   border: none;
   border-radius: 6px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 .login-error {
   color: var(--danger);

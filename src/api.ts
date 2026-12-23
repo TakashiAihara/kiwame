@@ -6,6 +6,9 @@ import {
   triagePatchSchema,
   tagsPutSchema,
   settingsPutSchema,
+  suggestionFilterSchema,
+  suggestionInputSchema,
+  suggestionResultSchema,
 } from "./schema.ts";
 import { upsertDigest } from "./ingest.ts";
 import {
@@ -22,8 +25,18 @@ import {
   exportDigests,
   recordIngestRun,
   listFeeds,
+  addUserQuestion,
+  listSuggestions,
+  setSuggestionResult,
+  topicSuggestions,
 } from "./store.ts";
-import { renderListInner, renderSearchResults, renderTriage, type ListView } from "./web.ts";
+import {
+  renderListInner,
+  renderSearchResults,
+  renderSuggestions,
+  renderTriage,
+  type ListView,
+} from "./web.ts";
 
 export type ApiEnv = { Variables: { db: Database } };
 
@@ -35,6 +48,16 @@ function dbOf(c: Context<ApiEnv>): Database {
 // instead of the JSON document the CLI and agents consume.
 function wantsHtml(c: Context<ApiEnv>): boolean {
   return c.req.header("hx-request") === "true";
+}
+
+// The CLI and agents send JSON, htmx sends a form.
+async function readBody(c: Context<ApiEnv>): Promise<unknown> {
+  if (!(c.req.header("content-type") ?? "").includes("application/json")) return c.req.parseBody();
+  try {
+    return await c.req.json();
+  } catch {
+    return undefined;
+  }
 }
 
 export function createApi(): Hono<ApiEnv> {
@@ -188,6 +211,49 @@ export function createApi(): Hono<ApiEnv> {
       return c.html(renderTriage({ ...detail, tags: parsed.data.tags }));
     }
     return c.json({ tags: parsed.data.tags });
+  });
+
+  api.get("/topics/:id/suggestions", (c) => {
+    const suggestions = topicSuggestions(dbOf(c), Number(c.req.param("id")));
+    return suggestions ? c.json({ suggestions }) : c.json({ error: "topic not found" }, 404);
+  });
+
+  // The person's own question; the digest's suggestions arrive with POST /digests.
+  api.post("/topics/:id/suggestions", async (c) => {
+    const topicId = Number(c.req.param("id"));
+    const parsed = suggestionInputSchema.pick({ title: true }).safeParse((await readBody(c)) ?? {});
+    if (!parsed.success) {
+      return c.json({ error: "invalid question", issues: parsed.error.issues }, 400);
+    }
+    const db = dbOf(c);
+    if (!topicSuggestions(db, topicId)) return c.json({ error: "topic not found" }, 404);
+    addUserQuestion(db, topicId, parsed.data.title);
+    const suggestions = topicSuggestions(db, topicId) ?? [];
+    if (wantsHtml(c)) return c.html(renderSuggestions(topicId, "question", suggestions));
+    return c.json({ suggestions }, 201);
+  });
+
+  api.get("/suggestions", (c) => {
+    const parsed = suggestionFilterSchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      return c.json({ error: "invalid filter", issues: parsed.error.issues }, 400);
+    }
+    return c.json({ suggestions: listSuggestions(dbOf(c), parsed.data) });
+  });
+
+  api.post("/suggestions/:id/result", async (c) => {
+    const parsed = suggestionResultSchema.safeParse(await readBody(c));
+    if (!parsed.success) {
+      return c.json({ error: "invalid result", issues: parsed.error.issues }, 400);
+    }
+    const db = dbOf(c);
+    const suggestion = setSuggestionResult(db, Number(c.req.param("id")), parsed.data);
+    if (!suggestion) return c.json({ error: "suggestion not found" }, 404);
+    if (wantsHtml(c)) {
+      const all = topicSuggestions(db, suggestion.topic_id) ?? [];
+      return c.html(renderSuggestions(suggestion.topic_id, suggestion.kind, all));
+    }
+    return c.json({ suggestion });
   });
 
   api.get("/export/triage", (c) => {

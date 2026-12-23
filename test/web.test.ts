@@ -16,6 +16,7 @@ function topic(body: string): string {
     position: 0,
     triage: null,
     tags: [],
+    suggestions: [],
     sources: [{ id: 1, topic_id: 1, title: "A", url: URL_A, kind: null, position: 0 }],
   });
 }

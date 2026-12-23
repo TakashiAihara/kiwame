@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { nowIso } from "./db.ts";
 import { mdToText } from "./markdown.ts";
-import type { TriagePatch } from "./schema.ts";
+import type { SuggestionFilter, SuggestionResult, TriagePatch } from "./schema.ts";
 
 export type DocumentRow = {
   id: string;
@@ -57,6 +57,21 @@ export type ItemRow = {
   position: number;
 };
 
+export type SuggestionRow = {
+  id: number;
+  topic_id: number;
+  kind: "task" | "question";
+  title: string;
+  answer: string | null;
+  status: "candidate" | "dispatched" | "done" | "dismissed";
+  by_user: number;
+  created_at: string;
+  updated_at: string;
+};
+
+const SUGGESTION_COLUMNS = `s.id, s.topic_id, s.kind, s.title, s.answer, s.status,
+  COALESCE(json_extract(s.payload, '$.by') = 'user', 0) AS by_user, s.created_at, s.updated_at`;
+
 export type DocumentListItem = DocumentRow & {
   topic_count: number;
   item_count: number;
@@ -68,6 +83,7 @@ export type DocumentDetail = DocumentRow & {
     triage: TriageRow | null;
     tags: string[];
     sources: TopicSourceRow[];
+    suggestions: SuggestionRow[];
   })[];
   items: ItemRow[];
 };
@@ -135,6 +151,7 @@ export function getDocument(db: Database, id: string): DocumentDetail | null {
   const triages = new Map<number, TriageRow>();
   const tagsByTopic = new Map<number, string[]>();
   const sourcesByTopic = new Map<number, TopicSourceRow[]>();
+  const suggestionsByTopic = new Map<number, SuggestionRow[]>();
   if (topicIds.length > 0) {
     const marks = topicIds.map(() => "?").join(",");
     for (const t of db
@@ -160,6 +177,15 @@ export function getDocument(db: Database, id: string): DocumentDetail | null {
       list.push(s);
       sourcesByTopic.set(s.topic_id, list);
     }
+    for (const s of db
+      .query<SuggestionRow, number[]>(
+        `SELECT ${SUGGESTION_COLUMNS} FROM suggestions s WHERE s.topic_id IN (${marks}) ORDER BY s.id`,
+      )
+      .all(...topicIds)) {
+      const list = suggestionsByTopic.get(s.topic_id) ?? [];
+      list.push(s);
+      suggestionsByTopic.set(s.topic_id, list);
+    }
   }
   const items = db
     .query<ItemRow, [string]>("SELECT * FROM items WHERE document_id = ? ORDER BY position, id")
@@ -171,6 +197,7 @@ export function getDocument(db: Database, id: string): DocumentDetail | null {
       triage: triages.get(t.id) ?? null,
       tags: tagsByTopic.get(t.id) ?? [],
       sources: sourcesByTopic.get(t.id) ?? [],
+      suggestions: suggestionsByTopic.get(t.id) ?? [],
     })),
     items,
   };
@@ -364,6 +391,76 @@ export function setTopicTags(db: Database, topicId: number, tags: string[]): voi
       insert.run(topicId, tag);
     }
   })();
+}
+
+export function topicSuggestions(db: Database, topicId: number): SuggestionRow[] | null {
+  if (!db.query("SELECT 1 FROM topics WHERE id = ?").get(topicId)) return null;
+  return db
+    .query<SuggestionRow, [number]>(
+      `SELECT ${SUGGESTION_COLUMNS} FROM suggestions s WHERE s.topic_id = ? ORDER BY s.id`,
+    )
+    .all(topicId);
+}
+
+export function addUserQuestion(db: Database, topicId: number, title: string): void {
+  const now = nowIso();
+  db.query(
+    `INSERT INTO suggestions (topic_id, kind, title, payload, created_at, updated_at)
+     VALUES (?, 'question', ?, '{"by":"user"}', ?, ?)`,
+  ).run(topicId, title, now, now);
+}
+
+export function setSuggestionResult(
+  db: Database,
+  id: number,
+  result: SuggestionResult,
+): SuggestionRow | null {
+  db.query(
+    `UPDATE suggestions SET answer = COALESCE(?, answer), status = COALESCE(?, status), updated_at = ?
+     WHERE id = ?`,
+  ).run(result.answer ?? null, result.status ?? null, nowIso(), id);
+  return (
+    db
+      .query<SuggestionRow, [number]>(
+        `SELECT ${SUGGESTION_COLUMNS} FROM suggestions s WHERE s.id = ?`,
+      )
+      .get(id) ?? null
+  );
+}
+
+export type SuggestionListRow = SuggestionRow & {
+  document_id: string;
+  heading: string;
+  body_md: string | null;
+  source_urls: string[];
+};
+
+// Carries the topic along so whoever answers needs no second request.
+export function listSuggestions(db: Database, filter: SuggestionFilter): SuggestionListRow[] {
+  const where: string[] = [];
+  const params: string[] = [];
+  if (filter.kind) {
+    where.push("s.kind = ?");
+    params.push(filter.kind);
+  }
+  if (filter.status) {
+    where.push("s.status = ?");
+    params.push(filter.status);
+  }
+  if (filter.unanswered) {
+    where.push("s.kind = 'question' AND s.answer IS NULL AND s.status != 'dismissed'");
+  }
+  const urls = db.query<{ url: string }, [number]>(
+    "SELECT url FROM topic_sources WHERE topic_id = ? AND url IS NOT NULL ORDER BY position",
+  );
+  return db
+    .query<Omit<SuggestionListRow, "source_urls">, string[]>(
+      `SELECT ${SUGGESTION_COLUMNS}, t.document_id, t.heading, t.body_md
+       FROM suggestions s JOIN topics t ON t.id = s.topic_id
+       ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY s.id`,
+    )
+    .all(...params)
+    .map((row) => ({ ...row, source_urls: urls.all(row.topic_id).map((u) => u.url) }));
 }
 
 export function getSettings(db: Database): Record<string, unknown> {

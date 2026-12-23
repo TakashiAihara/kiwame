@@ -109,11 +109,34 @@ document.addEventListener("keydown", (event) => {
   else if (event.key === "c") {
     event.preventDefault();
     topic.querySelector('input[name="comment"]').focus();
+  } else if (event.key === "q") {
+    event.preventDefault();
+    topic.querySelector('input[name="title"]').focus();
   } else if (event.key === "Enter" && !event.target.closest("a, button, summary")) {
     const more = topic.querySelector(".more");
     if (more) more.open = !more.open;
   }
 });
+
+// ---- theme ----
+
+const themeToggle = document.getElementById("theme-toggle");
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+const isDark = () =>
+  (document.documentElement.dataset.theme ?? (systemDark.matches ? "dark" : "light")) === "dark";
+
+function labelTheme() {
+  themeToggle.textContent = isDark() ? "明るくする" : "暗くする";
+}
+
+themeToggle.addEventListener("click", () => {
+  const theme = isDark() ? "light" : "dark";
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem("theme", theme);
+  labelTheme();
+});
+systemDark.addEventListener("change", labelTheme);
+labelTheme();
 
 // ---- saving ----
 

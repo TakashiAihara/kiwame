@@ -179,6 +179,35 @@ exportCmd
     printJson(result.documents);
   });
 
+program
+  .command("suggestions")
+  .description("List task candidates and questions, each with its topic body and source URLs")
+  .option("--kind <kind>", "task or question")
+  .option("--status <status>", "candidate, dispatched, done or dismissed")
+  .option("--unanswered", "only questions waiting for an answer")
+  .action(async (o: { kind?: string; status?: string; unanswered?: boolean }, cmd: Command) => {
+    const params = new URLSearchParams();
+    if (o.kind) params.set("kind", o.kind);
+    if (o.status) params.set("status", o.status);
+    if (o.unanswered) params.set("unanswered", "1");
+    const result = await apiFetch<{ suggestions: unknown[] }>(opts(cmd), `/suggestions?${params}`);
+    printJson(result.suggestions);
+  });
+
+program
+  .command("result")
+  .description("Write back an answer or a new status for one suggestion")
+  .argument("<id>", "suggestion id")
+  .option("--answer <text>", "answer text (markdown)")
+  .option("--status <status>", "candidate, dispatched, done or dismissed")
+  .action(async (id: string, o: { answer?: string; status?: string }, cmd: Command) => {
+    const result = await apiFetch(opts(cmd), `/suggestions/${encodeURIComponent(id)}/result`, {
+      method: "POST",
+      body: o,
+    });
+    printJson(result);
+  });
+
 const settingsCmd = program.command("settings").description("Read and write user settings");
 
 settingsCmd

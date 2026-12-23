@@ -34,6 +34,32 @@ export const topicTriageInputSchema = z.object({
 });
 export type TopicTriageInput = z.infer<typeof topicTriageInputSchema>;
 
+export const SUGGESTION_KINDS = ["task", "question"] as const;
+export const SUGGESTION_STATUSES = ["candidate", "dispatched", "done", "dismissed"] as const;
+const suggestionTitle = z.string().trim().min(1).max(500);
+
+export const suggestionInputSchema = z.object({
+  kind: z.enum(SUGGESTION_KINDS),
+  title: suggestionTitle,
+  answer: z.string().trim().min(1).optional(),
+});
+export type SuggestionInput = z.infer<typeof suggestionInputSchema>;
+
+export const suggestionResultSchema = z
+  .object({
+    answer: z.string().trim().min(1).optional(),
+    status: z.enum(SUGGESTION_STATUSES).optional(),
+  })
+  .refine((r) => r.answer !== undefined || r.status !== undefined, "answer or status is required");
+export type SuggestionResult = z.infer<typeof suggestionResultSchema>;
+
+export const suggestionFilterSchema = z.object({
+  kind: z.enum(SUGGESTION_KINDS).optional(),
+  status: z.enum(SUGGESTION_STATUSES).optional(),
+  unanswered: z.enum(["1", "true"]).optional(),
+});
+export type SuggestionFilter = z.infer<typeof suggestionFilterSchema>;
+
 export const topicInputSchema = z.object({
   topic_key: z.string().min(1),
   heading: z.string().min(1),
@@ -41,6 +67,7 @@ export const topicInputSchema = z.object({
   summary: z.string().nullable().optional(),
   body_md: z.string().nullable().optional(),
   sources: z.array(topicSourceSchema).optional(),
+  suggestions: z.array(suggestionInputSchema).optional(),
   // Initial triage applied only when the topic row is first created; upserts
   // never touch existing triage. Used by import-outline to carry over marks.
   triage: topicTriageInputSchema.optional(),

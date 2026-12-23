@@ -26,7 +26,9 @@ function topicHasUserState(db: Database, topicId: number): boolean {
           interest IS NOT NULL OR task_flag != 0 OR comment IS NOT NULL OR read_at IS NOT NULL
         )) +
         (SELECT COUNT(*) FROM topic_tags WHERE topic_id = ?) +
-        (SELECT COUNT(*) FROM suggestions WHERE topic_id = ?) AS n`,
+        (SELECT COUNT(*) FROM suggestions WHERE topic_id = ? AND (
+          status != 'candidate' OR json_extract(payload, '$.by') = 'user'
+        )) AS n`,
     )
     .get(topicId, topicId, topicId) as { n: number };
   return row.n > 0;
@@ -120,6 +122,16 @@ export function upsertDigest(db: Database, input: DigestInput): UpsertResult {
        VALUES (?, ?, ?, ?, ?, ?)`,
     );
 
+    // Republishing only adds suggestions, so statuses the user set and answers
+    // written later survive.
+    const insertSuggestion = db.query(
+      `INSERT INTO suggestions (topic_id, kind, title, answer, created_at, updated_at)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?5
+       WHERE NOT EXISTS (
+         SELECT 1 FROM suggestions WHERE topic_id = ?1 AND kind = ?2 AND title = ?3
+       )`,
+    );
+
     let topicsUpserted = 0;
     const seenKeys = new Set<string>();
     input.topics.forEach((topic: TopicInput, position: number) => {
@@ -142,6 +154,9 @@ export function upsertDigest(db: Database, input: DigestInput): UpsertResult {
       topic.sources?.forEach((s, i) => {
         insertSource.run(topicId, s.title, s.url, s.kind ?? null, i);
       });
+      topic.suggestions?.forEach((s) => {
+        insertSuggestion.run(topicId, s.kind, s.title, s.answer ?? null, now);
+      });
       if (isNew && topic.triage) {
         insertTriage.run(
           topicId,
@@ -156,7 +171,7 @@ export function upsertDigest(db: Database, input: DigestInput): UpsertResult {
     });
 
     // Topics absent from the new payload are dropped only when the user has
-    // not attached triage/tags/suggestions to them; otherwise they stay so
+    // not attached triage/tags/questions to them; otherwise they stay so
     // user state is never lost on republish.
     let topicsRemoved = 0;
     const removeTopic = db.query("DELETE FROM topics WHERE id = ?");

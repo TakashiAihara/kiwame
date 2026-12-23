@@ -1,6 +1,13 @@
 import { escapeHtml, safeHref } from "./html.ts";
 import { renderMarkdown, splitSections, type MdSection } from "./markdown.ts";
-import type { DocumentDetail, DocumentListItem, ItemRow, SearchHit, TopicDetail } from "./store.ts";
+import type {
+  DocumentDetail,
+  DocumentListItem,
+  ItemRow,
+  SearchHit,
+  SuggestionRow,
+  TopicDetail,
+} from "./store.ts";
 
 type TopicView = DocumentDetail["topics"][number];
 
@@ -35,6 +42,9 @@ export function feedLabel(feed: string): string {
   return FEED_LABELS[feed] ?? feed;
 }
 
+// Inline so the chosen theme applies before the first paint.
+export const THEME_SCRIPT = `<script>{const t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}</script>`;
+
 const HEADER_SEARCH = `<input type="search" name="q" placeholder="話題・項目を検索" aria-label="検索">`;
 
 function layout(
@@ -48,6 +58,7 @@ function layout(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)} — kiwame</title>
+${THEME_SCRIPT}
 <script src="/static/htmx.min.js" defer></script>
 <script src="/static/app.js" defer></script>
 <link rel="stylesheet" href="/static/app.css">
@@ -58,6 +69,7 @@ function layout(
   <form class="header-search" action="/search" method="get" role="search">
     ${searchInput}
   </form>
+  <button type="button" class="theme-toggle" id="theme-toggle">明暗</button>
 </header>
 <main class="container">
 ${body}
@@ -277,6 +289,56 @@ function renderNoteForms(t: TopicView): string {
 </div>`;
 }
 
+// Swapped as a whole after every change, by the id of its section.
+export function renderSuggestions(
+  topicId: number,
+  kind: SuggestionRow["kind"],
+  all: SuggestionRow[],
+): string {
+  const shown = all.filter((s) => s.kind === kind && s.status !== "dismissed");
+  const id = `${kind}s-${topicId}`;
+  const target = `hx-target="#${id}" hx-swap="outerHTML"`;
+  const statusButton = (
+    s: SuggestionRow,
+    status: string,
+    cls: string,
+    label: string,
+    title: string,
+  ) =>
+    `<button type="button" id="${cls}-${s.id}" class="${cls}" aria-label="${title}" title="${title}" hx-post="/api/v1/suggestions/${s.id}/result" hx-vals='{"status":"${status}"}' ${target}>${label}</button>`;
+  const dismiss = (s: SuggestionRow) => statusButton(s, "dismissed", "dismiss", "×", "消す");
+
+  if (kind === "task") {
+    if (shown.length === 0) return `<section id="${id}" hidden></section>`;
+    const rows = shown
+      .map((s) => {
+        const picked = s.status !== "candidate";
+        const pick = picked
+          ? statusButton(s, "candidate", "pick on", "✓ やる", "選ぶのをやめる")
+          : statusButton(s, "dispatched", "pick", "やる", "タスクとして選ぶ");
+        return `<li><span>${escapeHtml(s.title)}</span>${pick}${dismiss(s)}</li>`;
+      })
+      .join("\n");
+    return `<section id="${id}" class="part tasks"><h3>タスク候補</h3><ul>${rows}</ul></section>`;
+  }
+
+  const rows = shown
+    .map((s) => {
+      const answer = s.answer
+        ? `<dd class="md">${renderMarkdown(s.answer)}</dd>`
+        : `<dd class="waiting">回答待ち</dd>`;
+      return `<div class="qa${s.by_user ? " mine" : ""}"><dt><span>${escapeHtml(s.title)}</span>${dismiss(s)}</dt>${answer}</div>`;
+    })
+    .join("\n");
+  return `<section id="${id}" class="part questions"><h3>Q&amp;A</h3>
+  ${rows ? `<dl>${rows}</dl>` : ""}
+  <form class="inline-form" hx-post="/api/v1/topics/${topicId}/suggestions" ${target}>
+    <input type="text" id="ask-${topicId}" name="title" placeholder="聞きたいことを書く" aria-label="質問" maxlength="500" required>
+    <button type="submit">質問する</button>
+  </form>
+</section>`;
+}
+
 function categoryClass(category: string | null): string {
   if (category === "対応検討") return "cat-correspond";
   if (category === "導入検討") return "cat-adopt";
@@ -330,9 +392,11 @@ export function renderTopic(t: TopicView): string {
         ${lead.length ? lead.map((s) => renderPart({ ...s, title: s.title || "概要" }, "lead")).join("") : t.summary ? `<section class="part lead"><h3>概要</h3><p>${escapeHtml(t.summary)}</p></section>` : ""}
         ${rest.map((s) => renderPart(s)).join("")}
         ${detail.map((s) => `<details class="part more"><summary>くわしく</summary><div class="md">${renderMarkdown(s.body)}</div></details>`).join("")}
+        ${renderSuggestions(t.id, "question", t.suggestions)}
       </div>
       <div class="topic-side">
         ${action.map((s) => renderPart(s, "action")).join("")}
+        ${renderSuggestions(t.id, "task", t.suggestions)}
         ${reason.map((s) => renderPart(s, "reason")).join("")}
         ${renderSources(t.sources)}
       </div>
@@ -366,7 +430,7 @@ function renderTopicToolbar(topics: TopicView[]): string {
     <button type="button" class="chip" data-filter-untriaged aria-pressed="false">未仕分けだけ</button>
     ${categories.size > 1 ? chips : ""}
   </span>
-  <span class="keys"><kbd>j</kbd><kbd>k</kbd> 移動 <kbd>Enter</kbd> くわしく <kbd>1</kbd>–<kbd>5</kbd> 評価して次へ <kbd>t</kbd> タスク <kbd>r</kbd> 既読にして次へ <kbd>c</kbd> コメント</span>
+  <span class="keys"><kbd>j</kbd><kbd>k</kbd> 移動 <kbd>Enter</kbd> くわしく <kbd>1</kbd>–<kbd>5</kbd> 評価して次へ <kbd>t</kbd> タスク <kbd>r</kbd> 既読にして次へ <kbd>c</kbd> コメント <kbd>q</kbd> 質問</span>
 </div>`;
 }
 
