@@ -4,14 +4,9 @@ import { getCookie, setCookie } from "hono/cookie";
 import { loadConfig, type Config } from "./config.ts";
 import { openDb } from "./db.ts";
 import { createApi, type ApiEnv } from "./api.ts";
-import { getDocument, listDocuments, listFeeds, search } from "./store.ts";
-import {
-  renderDetailPage,
-  renderListPage,
-  renderSearchPage,
-  HEAD_COMMON,
-  type ListView,
-} from "./web.ts";
+import { getTopics, search } from "./store.ts";
+import { isTopicSort, listTopics, listVias, type TopicFilter } from "./topic-list.ts";
+import { renderSearchPage, renderTopic, renderTopicsPage, HEAD_COMMON } from "./web.ts";
 import { escapeHtml } from "./html.ts";
 import { favicon } from "./favicon.ts";
 import htmxJsPath from "../public/htmx.min.js" with { type: "file" };
@@ -106,34 +101,37 @@ app.get("/favicon/:host", (c) => favicon(c.req.param("host")));
 
 app.route("/api/v1", createApi());
 
-const PAGE_SIZE = 50;
+const TOPICS_PER_PAGE = 100;
+const SORT_COOKIE = "kiwame_sort";
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 app.get("/", (c) => {
-  const feed = c.req.query("feed") || "";
-  const untriaged = c.req.query("untriaged") === "1" || c.req.query("untriaged") === "true";
-  const offset = Math.max(Number(c.req.query("offset") ?? "0") || 0, 0);
-  const { documents, total } = listDocuments(db, {
-    feed: feed || undefined,
-    untriaged,
-    limit: PAGE_SIZE,
-    offset,
-  });
-  const view: ListView = {
-    documents,
-    total,
-    limit: PAGE_SIZE,
-    offset,
-    feeds: listFeeds(db),
-    feed,
-    untriaged,
+  const asked = c.req.query("sort");
+  if (isTopicSort(asked)) {
+    setCookie(c, SORT_COOKIE, asked, { path: "/", sameSite: "Lax", maxAge: 60 * 60 * 24 * 365 });
+  }
+  const date = (name: string) => c.req.queries(name)?.find((v) => DATE.test(v));
+  const filter: TopicFilter = {
+    via: c.req.query("via") || undefined,
+    from: date("from"),
+    to: date("to"),
+    categories: c.req.queries("category") ?? [],
+    // The form sends a hidden 0 before the checkbox's 1, so the last one counts.
+    unread: (c.req.queries("unread")?.at(-1) ?? "1") === "1",
+    sort: [asked, getCookie(c, SORT_COOKIE)].find(isTopicSort) ?? "total",
+    limit: TOPICS_PER_PAGE,
+    offset: Math.max(Math.trunc(Number(c.req.query("offset"))) || 0, 0),
   };
-  return c.html(renderListPage(view));
+  return c.html(renderTopicsPage({ filter, list: listTopics(db, filter), vias: listVias(db) }));
 });
 
-app.get("/digest/:id", (c) => {
-  const doc = getDocument(db, c.req.param("id"));
-  if (!doc) return c.notFound();
-  return c.html(renderDetailPage(doc, config.outlineWebUrl));
+// Addresses from when topics were grouped by digest; the browser keeps #topic-<id>.
+app.get("/digest/:id", (c) => c.redirect("/"));
+
+// The reader pane's content; the list pages link to it by #topic-<id>.
+app.get("/topics/:id", (c) => {
+  const [topic] = getTopics(db, [Number(c.req.param("id"))]);
+  return topic ? c.html(renderTopic(topic)) : c.notFound();
 });
 
 app.get("/search", (c) => {

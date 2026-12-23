@@ -4,6 +4,7 @@ export function page(overrides: Partial<Page> = {}): Page {
   return {
     category: "対応検討",
     heading: "heading",
+    model: "some-model",
     tags: ["ai-tag"],
     scores: { urgency: 3, importance: 3, relevance: 3, learning: 3, improvement: 3 },
     summary: ["first", "second"],
@@ -12,7 +13,7 @@ export function page(overrides: Partial<Page> = {}): Page {
     detail: ["deep detail"],
     tasks: ["do it"],
     questions: [{ question: "why?", answer: "because" }],
-    sources: [{ title: "s", url: "https://a.example.com" }],
+    sources: [{ via: ["zenn"], title: "s", url: "https://a.example.com" }],
     ...overrides,
   } as Page;
 }

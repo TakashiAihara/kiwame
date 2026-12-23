@@ -195,17 +195,6 @@ test("a digest without topics has nothing left to triage", async () => {
 });
 
 describe("htmx fragments", () => {
-  test("GET /digests with HX-Request returns HTML rows", async () => {
-    const app = makeApp(openDb(":memory:"));
-    await postDigest(app, digest());
-    const res = await app.request("/api/v1/digests", { headers: { "hx-request": "true" } });
-    expect(res.status).toBe(200);
-    const html = await res.text();
-    expect(html).toContain("2026-12-08 (火)");
-    // alpha carries an initial rating, so only beta is left.
-    expect(html).toContain("<b>1</b> / 2");
-  });
-
   test("PATCH triage with HX-Request returns the triage fragment", async () => {
     const app = makeApp(openDb(":memory:"));
     await postDigest(app, digest());

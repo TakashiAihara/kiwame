@@ -2,48 +2,18 @@ import { escapeHtml, safeHref } from "./html.ts";
 import { renderMarkdown, splitSections, type MdSection } from "./markdown.ts";
 import faviconSvg from "../public/favicon.svg" with { type: "text" };
 import { icon, ICON_SPRITE, type IconName } from "./icons.ts";
-import { NEXT_LABEL, SCORE_LABEL, totalScore, type Page } from "./page.ts";
+import { NEXT_LABEL, publishedOn, totalScore, type Page } from "./page.ts";
+import { TOPIC_SORTS, type TopicFilter, type TopicList, type TopicSort } from "./topic-list.ts";
+import { FEED_VIA, viaLabel, viaSite } from "./via.ts";
 import { renderRadar } from "./radar.ts";
-import type {
-  DocumentDetail,
-  DocumentListItem,
-  ItemRow,
-  SearchHit,
-  SuggestionRow,
-  TopicDetail,
-} from "./store.ts";
+import type { DocumentDetail, SearchHit, SuggestionRow, TopicDetail } from "./store.ts";
 
 type TopicView = DocumentDetail["topics"][number];
-
-const FEED_LABELS: Record<string, string> = {
-  "daily-picks": "今日の記事",
-  "x-osusume": "X おすすめ",
-  "x-digest": "X ダイジェスト",
-  "google-foryou": "Google おすすめ",
-  "google-news": "Google ニュース",
-  "hatebu-tech": "はてブ",
-  "github-trending": "GitHub Trending",
-  discover: "Discover",
-};
-
-const FEED_SITES: Record<string, string> = {
-  "x-osusume": "x.com",
-  "x-digest": "x.com",
-  "google-foryou": "news.google.com",
-  "google-news": "news.google.com",
-  "hatebu-tech": "b.hatena.ne.jp",
-  "github-trending": "github.com",
-  discover: "www.google.com",
-};
 
 function siteIcon(host: string): string {
   return host
     ? `<img class="site-icon" src="/favicon/${encodeURIComponent(host)}" alt="" width="16" height="16" loading="lazy">`
     : "";
-}
-
-export function feedLabel(feed: string): string {
-  return FEED_LABELS[feed] ?? feed;
 }
 
 // Inline: the login page can show it without a session, and the theme applies
@@ -85,127 +55,23 @@ ${body}
 </html>`;
 }
 
-function periodText(doc: {
-  period_label: string | null;
-  period_start: string | null;
-  period_end: string | null;
-}): string {
-  if (doc.period_label) return doc.period_label;
-  if (doc.period_start && doc.period_end) return `${doc.period_start} 〜 ${doc.period_end}`;
-  return doc.period_end ?? doc.period_start ?? "";
-}
-
-// ---- digest list ----
-
-export type ListView = {
-  documents: DocumentListItem[];
-  total: number;
-  limit: number;
-  offset: number;
-  feeds: string[];
-  feed: string;
-  untriaged: boolean;
-};
-
-const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
-
-function dayLabel(date: string): string {
-  const weekday = WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
-  return weekday ? `${date} (${weekday})` : date;
-}
-
-function renderDigestTile(d: DocumentListItem, showTitle: boolean): string {
-  const done = d.topic_count - d.untriaged_count;
-  const state =
-    d.untriaged_count > 0
-      ? `<span class="tile-left" title="未読 / 全部">${icon("mail")}<b>${d.untriaged_count}</b> / ${d.topic_count}</span>`
-      : `<span class="tile-left" title="全部読んだ">${icon("check")}${d.topic_count}</span>`;
-  return `<a class="tile${d.untriaged_count === 0 ? " done" : ""}" href="/digest/${encodeURIComponent(d.id)}" title="${escapeHtml(d.title)}">
-  <span class="tile-name">${siteIcon(FEED_SITES[d.feed] ?? "")}${escapeHtml(feedLabel(d.feed))}</span>
-  ${state}
-  <progress max="${Math.max(d.topic_count, 1)}" value="${done}" aria-label="既読 ${done} / ${d.topic_count}"></progress>
-  ${showTitle ? `<span class="tile-title">${escapeHtml(d.title)}</span>` : ""}
-</a>`;
-}
-
-export function renderListInner(view: ListView): string {
-  const { documents, total, limit, offset } = view;
-  const days = new Map<string, DocumentListItem[]>();
-  for (const d of documents) {
-    const key = (d.period_end ?? d.generated_at ?? d.created_at).slice(0, 10);
-    days.set(key, [...(days.get(key) ?? []), d]);
-  }
-  const rows = [...days]
-    .map(([day, docs]) => {
-      const tiles = docs.map((d) => {
-        // The feed name alone is ambiguous for multi-day digests and same-day repeats.
-        const ambiguous =
-          d.period_start !== d.period_end || docs.filter((o) => o.feed === d.feed).length > 1;
-        return renderDigestTile(d, ambiguous);
-      });
-      return `<section class="day">
-  <h2>${escapeHtml(dayLabel(day))}</h2>
-  <div class="tiles">${tiles.join("\n")}</div>
-</section>`;
-    })
-    .join("\n");
-  const from = total === 0 ? 0 : offset + 1;
-  const to = Math.min(offset + documents.length, total);
-  const pageButton = (name: IconName, label: string, target: number, disabled: boolean): string =>
-    `<button type="button" class="icon-btn" aria-label="${label}" title="${label}" hx-get="/api/v1/digests" hx-include="#digest-filters" hx-vals='{"offset":${target}}' hx-target="#digest-list" hx-swap="innerHTML show:window:top"${disabled ? " disabled" : ""}>${icon(name)}</button>`;
-  return `${rows || `<p class="empty">ダイジェストがありません</p>`}
-<div class="list-footer">
-  <span class="list-count">${from}–${to} / ${total} 件</span>
-  <span class="pager">
-    ${pageButton("chevrons-left", "最初", 0, offset === 0)}
-    ${pageButton("chevron-left", "前へ", Math.max(0, offset - limit), offset === 0)}
-    ${pageButton("chevron-right", "次へ", offset + limit, offset + limit >= total)}
-  </span>
-</div>`;
-}
-
-export function renderListPage(view: ListView): string {
-  const feedOptions = view.feeds
-    .map(
-      (f) =>
-        `<option value="${escapeHtml(f)}"${f === view.feed ? " selected" : ""}>${escapeHtml(feedLabel(f))}</option>`,
-    )
-    .join("");
-  const body = `<div class="page-head">
-  <h1>ダイジェスト</h1>
-  <form id="digest-filters" class="filters" hx-get="/api/v1/digests" hx-trigger="change" hx-target="#digest-list" hx-swap="innerHTML">
-    <label title="種類で絞る">${icon("funnel")}
-      <select name="feed" aria-label="種類で絞る">
-        <option value="">すべて</option>
-        ${feedOptions}
-      </select>
-    </label>
-    <label class="chip check" title="未読があるものだけ">
-      <input type="checkbox" name="untriaged" value="1" aria-label="未読があるものだけ"${view.untriaged ? " checked" : ""}>
-      ${icon("mail")}
-    </label>
-  </form>
-</div>
-<div id="digest-list">
-${renderListInner(view)}
-</div>`;
-  return layout("ダイジェスト一覧", body);
-}
-
 // ---- digest detail ----
 
 function hostOf(url: string): string {
   return URL.canParse(url) ? new URL(url).hostname : "";
 }
 
-function renderSources(sources: TopicView["sources"]): string {
+function renderSources({ sources, page }: TopicView): string {
   if (sources.length === 0) return "";
+  const dates = new Map<string | null, string | undefined>(
+    page?.sources.map((s) => [s.url, s.published_on]),
+  );
   const cards = sources
     .map((s) => {
       const url = safeHref(s.url);
       const label = escapeHtml(s.title || s.url || "");
       const host = url
-        ? `<span class="source-host">${siteIcon(hostOf(url))}${escapeHtml(hostOf(url).replace(/^www\./, ""))}</span>`
+        ? `<span class="source-host">${siteIcon(hostOf(url))}${escapeHtml([hostOf(url).replace(/^www\./, ""), dates.get(s.url)].filter(Boolean).join(" · "))}</span>`
         : "";
       return url
         ? `<a class="source" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><span>${label}</span>${host}</a>`
@@ -281,7 +147,7 @@ export function renderTriage(t: TopicView | TopicDetail, oob = true): string {
     })
     .join("");
 
-  return `<div id="triage-${id}" class="triage">
+  return `<div id="triage-${id}" class="triage" data-untriaged="${isUntriaged(t)}">
   <span class="stars" role="group" aria-label="関心度">${stars}</span>
   ${button("task", "triage-btn", s.task, { task_flag: !s.task }, icon("list-todo"), s.task ? "タスクから外す" : "タスクにする")}
   ${button("read", "triage-btn", s.read, { read: !s.read }, icon("mail", "when-off") + icon("mail-open", "when-on"), s.read ? "未読に戻す" : "既読にする")}
@@ -396,23 +262,39 @@ function renderPart(section: MdSection, cls = ""): string {
   return `<section class="part ${cls}">${partTitle(section.title)}<div class="md">${renderMarkdown(section.body)}</div></section>`;
 }
 
-// The keys the list can be sorted by; app.js reads them from the row.
-function sortKeys(t: TopicView): Record<string, number> {
-  const s = t.page?.scores;
-  return s ? { total: totalScore(s), ...s } : {};
-}
-
-function byTotal(a: TopicView, b: TopicView): number {
-  return (sortKeys(b).total ?? 0) - (sortKeys(a).total ?? 0) || a.position - b.position;
-}
-
-function renderRow(t: TopicView): string {
-  const keys = sortKeys(t);
-  return `<a class="row" id="row-${t.id}" href="#topic-${t.id}" data-category="${escapeHtml(t.category ?? "")}" data-position="${t.position}" data-scores='${JSON.stringify(keys)}'>
-  <span class="row-side">${categoryIcon(t.category)}<b class="score">${keys.total ?? ""}</b></span>
+function renderRow(t: TopicView, sort: TopicSort): string {
+  const scores = t.page?.scores;
+  const axis = sort === "published" || sort === "registered" ? "total" : sort;
+  const score = scores ? (axis === "total" ? totalScore(scores) : scores[axis]) : "";
+  const published = t.page ? publishedOn(t.page) : null;
+  const [dateName, date] =
+    sort === "registered" || !published
+      ? ["登録日", t.registered_on]
+      : (["公開日", published] as const);
+  return `<a class="row" id="row-${t.id}" href="#topic-${t.id}">
+  <span class="row-side">${categoryIcon(t.category)}<b class="score" title="${TOPIC_SORTS[axis]}">${score}</b></span>
   <span class="heading">${siteIcon(hostOf(t.sources.find((s) => s.url)?.url ?? ""))}${escapeHtml(t.heading)}</span>
-  ${renderMark(t, false)}
+  <span class="row-end"><time datetime="${date}" title="${dateName} ${date}">${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}</time>${renderMark(t, false)}</span>
 </a>`;
+}
+
+function viasOf(t: TopicView): string[] {
+  const vias = t.page?.sources.flatMap((s) => s.via) ?? [FEED_VIA[t.feed] ?? t.feed];
+  return [...new Set(vias)];
+}
+
+function viaBadge(via: string): string {
+  return `<span class="via">${siteIcon(viaSite(via))}${escapeHtml(viaLabel(via))}</span>`;
+}
+
+function renderOrigin(t: TopicView): string {
+  const published = t.page ? publishedOn(t.page) : null;
+  return [
+    published ? `<span>公開日 <time>${published}</time></span>` : "",
+    `<span>登録日 <time>${t.registered_on}</time></span>`,
+    t.page ? `<span title="登録モデル">${icon("bot")} ${escapeHtml(t.page.model)}</span>` : "",
+    ...viasOf(t).map(viaBadge),
+  ].join("");
 }
 
 function linesHtml(lines: readonly string[]): string {
@@ -474,12 +356,12 @@ function markdownParts(t: TopicView): TopicParts {
 
 export function renderTopic(t: TopicView): string {
   const parts = t.page ? pageParts(t.page) : markdownParts(t);
-  return `<article class="topic" id="topic-${t.id}" tabindex="-1" hidden>
+  return `<article class="topic" id="topic-${t.id}" tabindex="-1">
   <div class="topic-scroll">
     <a class="back" href="#" aria-label="話題の一覧へ戻る">${icon("arrow-left")}${icon("mail")}<b data-left></b></a>
     <span class="cat ${categoryClass(t.category)}">${icon(CATEGORY_ICONS[t.category ?? ""] ?? "info")} ${escapeHtml(t.category ?? "区分なし")}</span>
     <h2>${escapeHtml(t.heading)}</h2>
-    ${renderTags(t, false)}
+    <div class="topic-meta">${renderOrigin(t)}${renderTags(t, false)}</div>
     <div class="topic-grid">
       <div class="topic-main">
         ${parts.main}
@@ -490,7 +372,7 @@ export function renderTopic(t: TopicView): string {
         ${parts.action}
         ${renderSuggestions(t.id, "task", t.suggestions)}
         ${parts.reason}
-        ${renderSources(t.sources)}
+        ${renderSources(t)}
       </div>
     </div>
   </div>
@@ -502,34 +384,31 @@ export function renderTopic(t: TopicView): string {
 </article>`;
 }
 
-function renderSort(): string {
-  const options = [["total", "総合"], ...Object.entries(SCORE_LABEL), ["position", "登録順"]].map(
-    ([value, label]) => `<option value="${value}">${label}</option>`,
+// The whole view is one form: a change reloads this page and swaps the list
+// and the toolbar out of it, so the address always holds the current filter.
+function renderTopicToolbar(view: TopicsView): string {
+  const { list, filter, vias } = view;
+  const option = (value: string, label: string, selected: boolean) =>
+    `<option value="${escapeHtml(value)}"${selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
+  const chips = list.categories.map(
+    ({ category, count }, i) =>
+      `<label class="chip check"><input type="checkbox" id="category-${i}" name="category" value="${escapeHtml(category)}" aria-label="${escapeHtml(category || "区分なし")}"${filter.categories.includes(category) ? " checked" : ""}>${categoryIcon(category)}${count}</label>`,
   );
-  return `<label class="sort" title="並べ替え">${icon("arrow-down-wide-narrow")}<select id="sort" aria-label="並べ替え">${options.join("")}</select></label>`;
-}
-
-// Filters and counts run in public/app.js over the rows already on the page.
-function renderTopicToolbar(topics: TopicView[]): string {
-  const untriaged = topics.filter(isUntriaged).length;
-  const categories = new Map<string, number>();
-  for (const t of topics) {
-    categories.set(t.category ?? "", (categories.get(t.category ?? "") ?? 0) + 1);
-  }
-  const chips = [...categories]
-    .map(
-      ([name, n]) =>
-        `<button type="button" class="chip" data-filter-category="${escapeHtml(name)}" aria-pressed="false">${categoryIcon(name)}${n}</button>`,
-    )
-    .join("\n");
-  return `<div class="toolbar">
-  <span class="toolbar-progress"><span id="left-count" title="未読 / 全部">${icon("mail")}<b data-left>${untriaged}</b> / ${topics.length}</span>
-    <progress id="done-bar" max="${Math.max(topics.length, 1)}" value="${topics.length - untriaged}" aria-label="既読"></progress></span>
+  return `<form class="toolbar" id="topic-toolbar" action="/" hx-get="/" hx-trigger="change" hx-target="#topic-rows" hx-select="#topic-rows" hx-swap="outerHTML" hx-select-oob="#topic-toolbar" hx-push-url="true">
+  <span class="toolbar-progress"><span id="left-count" title="未読 / 全部">${icon("mail")}<b data-left>${list.unread}</b> / ${list.total}</span>
+    <progress id="done-bar" max="${Math.max(list.total, 1)}" value="${list.total - list.unread}" aria-label="既読"></progress></span>
   <span class="chips">
-    <button type="button" class="chip" data-filter-untriaged aria-pressed="false" aria-label="未読だけ" title="未読だけ">${icon("mail")}</button>
-    ${categories.size > 1 ? chips : ""}
+    <input type="hidden" name="unread" value="0">
+    <label class="chip check" title="未読だけ"><input type="checkbox" id="unread-only" name="unread" value="1" aria-label="未読だけ"${filter.unread ? " checked" : ""}>${icon("mail")}</label>
+    ${chips.join("\n")}
   </span>
-  ${topics.some((t) => t.page) ? renderSort() : ""}
+  <label class="sort" title="出典で絞る">${icon("funnel")}<select id="via" name="via" aria-label="出典で絞る">${option("", "すべての出典", !filter.via)}${vias.map((v) => option(v, viaLabel(v), v === filter.via)).join("")}</select></label>
+  <span class="sort" title="登録日で絞る">${icon("calendar-days")}<input type="date" id="from" name="from" aria-label="登録日の始まり" value="${escapeHtml(filter.from ?? "")}">–<input type="date" id="to" name="to" aria-label="登録日の終わり" value="${escapeHtml(filter.to ?? "")}"></span>
+  <label class="sort" title="並べ替え">${icon("arrow-down-wide-narrow")}<select id="sort" name="sort" aria-label="並べ替え">${Object.entries(
+    TOPIC_SORTS,
+  )
+    .map(([value, label]) => option(value, label, value === filter.sort))
+    .join("")}</select></label>
   <details class="keys"><summary class="icon-btn" aria-label="キー操作" title="キー操作">${icon("keyboard")}</summary>
     <ul>
       <li><kbd>j</kbd><kbd>k</kbd> 移動</li>
@@ -541,79 +420,43 @@ function renderTopicToolbar(topics: TopicView[]): string {
       <li><kbd>q</kbd> 質問</li>
     </ul>
   </details>
-</div>`;
+</form>`;
 }
 
-function renderItems(doc: DocumentDetail): string {
-  if (doc.items.length === 0) return "";
-  const groups = new Map<string, ItemRow[]>();
-  for (const item of doc.items) {
-    const key = item.section ?? "";
-    const list = groups.get(key) ?? [];
-    list.push(item);
-    groups.set(key, list);
-  }
-  const sections = [...groups.entries()]
-    .map(([section, items]) => {
-      const rows = items
-        .map((item) => {
-          const url = safeHref(item.url);
-          const name = url
-            ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.name)}</a>`
-            : escapeHtml(item.name);
-          return `<tr>
-  <td>${name}</td>
-  <td>${escapeHtml(item.description ?? "")}</td>
-  <td><span class="kind">${escapeHtml(item.kind ?? "")}</span></td>
-</tr>`;
-        })
-        .join("\n");
-      const heading = section
-        ? `<h3 class="item-section">${escapeHtml(section)} (${items.length})</h3>`
-        : "";
-      return `${heading}
-<table class="item-table">
-<tbody>
-${rows}
-</tbody>
-</table>`;
-    })
-    .join("\n");
-  return `<section class="doc-items">
-  <details><summary>${icon("eye")}見かけたもの ${doc.items.length}</summary>
-${sections}
-  </details>
-</section>`;
+// Loads the next page when it scrolls into view and replaces itself with it.
+function renderMoreRows({ list, filter }: TopicsView): string {
+  if (!list.hasMore) return "";
+  const query = new URLSearchParams({
+    unread: filter.unread ? "1" : "0",
+    sort: filter.sort,
+    offset: String(filter.offset + filter.limit),
+  });
+  if (filter.via) query.set("via", filter.via);
+  if (filter.from) query.set("from", filter.from);
+  if (filter.to) query.set("to", filter.to);
+  for (const category of filter.categories) query.append("category", category);
+  return `<div class="more-rows" hx-get="/?${escapeHtml(query.toString())}" hx-trigger="intersect once" hx-select="#topic-rows > *" hx-swap="outerHTML"></div>`;
 }
 
-export function renderDetailPage(doc: DocumentDetail, outlineWebUrl: string | null): string {
-  const meta = [
-    `<span class="feed">${escapeHtml(feedLabel(doc.feed))}</span>`,
-    `<span>${escapeHtml(periodText(doc))}</span>`,
-    doc.generated_at ? `<span>生成 ${escapeHtml(doc.generated_at.slice(0, 10))}</span>` : "",
-    doc.outline_doc_id && outlineWebUrl
-      ? `<a href="${escapeHtml(outlineWebUrl)}/doc/${encodeURIComponent(doc.outline_doc_id)}" target="_blank" rel="noopener noreferrer">Outline</a>`
-      : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  const body = `<div class="doc-head">
-  <a class="icon-btn" href="/" aria-label="ダイジェスト一覧へ戻る" title="ダイジェスト一覧へ戻る">${icon("arrow-left")}</a>
-  <h1>${escapeHtml(doc.title)}</h1>
-  <span class="doc-meta">${meta}</span>
-  ${doc.topics.length ? renderTopicToolbar(doc.topics) : ""}
+export type TopicsView = {
+  filter: TopicFilter;
+  list: TopicList;
+  vias: string[];
+};
+
+export function renderTopicsPage(view: TopicsView): string {
+  const { list, filter } = view;
+  const body = `<h1 class="sr-only">話題</h1>
+<div class="doc-head">
+  ${renderTopicToolbar(view)}
 </div>
 <div class="panes">
   <nav class="topic-list" aria-label="話題">
-    ${doc.topics.toSorted(byTotal).map(renderRow).join("\n")}
-    <p id="no-match" class="empty"${doc.topics.length ? " hidden" : ""}>${doc.topics.length ? "条件に合う話題がありません" : "話題がありません"}</p>
-    ${renderItems(doc)}
+    <div id="topic-rows">${list.topics.map((t) => renderRow(t, filter.sort)).join("\n") || `<p class="empty">条件に合う話題がありません</p>`}${renderMoreRows(view)}</div>
   </nav>
-  <div class="reader">
-    ${doc.topics.map(renderTopic).join("\n")}
-  </div>
+  <div class="reader" id="reader"></div>
 </div>`;
-  return layout(doc.title, body, { bodyClass: "app" });
+  return layout("話題", body, { bodyClass: "app" });
 }
 
 // ---- search ----
@@ -626,12 +469,20 @@ export function renderSearchResults(hits: SearchHit[]): string {
 ${hits
   .map((h) => {
     const kindLabel = h.kind === "topic" ? "話題" : "項目";
-    const anchor = h.topic_id !== null ? `#topic-${h.topic_id}` : "";
+    const url = safeHref(h.url);
+    const link =
+      h.topic_id !== null
+        ? `<a href="/#topic-${h.topic_id}">${escapeHtml(h.heading)}</a>`
+        : url
+          ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(h.heading)}</a>`
+          : escapeHtml(h.heading);
+    const via = FEED_VIA[h.feed];
+    const meta = [via ? viaLabel(via) : "", h.period_end ?? ""].filter(Boolean).join(" · ");
     return `<li class="hit">
   <span class="hit-kind kind-${h.kind}" title="${kindLabel}">${icon(h.kind === "topic" ? "file-text" : "link")}<span class="sr-only">${kindLabel}</span></span>
   <div class="hit-body">
-    <a href="/digest/${encodeURIComponent(h.document_id)}${anchor}">${escapeHtml(h.heading)}</a>
-    <div class="hit-meta">${escapeHtml(feedLabel(h.feed))} · ${escapeHtml(h.document_title)}</div>
+    ${link}
+    <div class="hit-meta">${escapeHtml(meta)}</div>
     ${h.snippet ? `<p class="snippet">${escapeHtml(h.snippet)}</p>` : ""}
   </div>
 </li>`;

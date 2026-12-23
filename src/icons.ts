@@ -1,6 +1,8 @@
 import arrowDownWideNarrowSvg from "lucide-static/icons/arrow-down-wide-narrow.svg" with { type: "text" };
 import radarSvg from "lucide-static/icons/radar.svg" with { type: "text" };
 import arrowLeftSvg from "lucide-static/icons/arrow-left.svg" with { type: "text" };
+import calendarDaysSvg from "lucide-static/icons/calendar-days.svg" with { type: "text" };
+import inboxSvg from "lucide-static/icons/inbox.svg" with { type: "text" };
 import botSvg from "lucide-static/icons/bot.svg" with { type: "text" };
 import checkSvg from "lucide-static/icons/check.svg" with { type: "text" };
 import chevronLeftSvg from "lucide-static/icons/chevron-left.svg" with { type: "text" };
@@ -35,6 +37,8 @@ import userSvg from "lucide-static/icons/user.svg" with { type: "text" };
 import xSvg from "lucide-static/icons/x.svg" with { type: "text" };
 
 const ICONS = {
+  "calendar-days": calendarDaysSvg,
+  inbox: inboxSvg,
   "arrow-down-wide-narrow": arrowDownWideNarrowSvg,
   radar: radarSvg,
   "arrow-left": arrowLeftSvg,

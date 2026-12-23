@@ -15,17 +15,23 @@ const question = z.strictObject({
   question: line,
   answer: z.string().trim().min(1).max(200).transform(spaceWords).optional(),
 });
+const slug = z
+  .string()
+  .max(30)
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "must be lowercase words joined by hyphens");
+
 const source = z.strictObject({
+  // Where it was found, not who published it: the same article can turn up in
+  // several places.
+  via: z.tuple([slug], slug),
   title: z.string().trim().min(1),
   url: z.url({ protocol: /^https?$/ }),
+  published_on: z.iso.date().optional(),
 });
 
 // Lowercase English words joined by hyphens: one spelling per thing, so the
 // same subject cannot split into several tags.
-const tag = z
-  .string()
-  .max(30)
-  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "must be lowercase words joined by hyphens");
+const tag = slug;
 
 export const SCORE_MAX = 20;
 const score = z.int().min(0).max(SCORE_MAX);
@@ -48,12 +54,17 @@ export const SCORE_LABEL: Record<keyof Scores, string> = {
   improvement: "改善",
 };
 
+// From this urgency on, a topic comes before the rest whatever its total.
+export const URGENT_FROM = 12;
+
 // A plain sum out of 100, so the numbers on the chart add up to the total.
 export function totalScore(s: Scores): number {
   return s.urgency + s.importance + s.relevance + s.learning + s.improvement;
 }
 
 const base = {
+  // The model that wrote the page.
+  model: z.string().trim().min(1).max(60),
   scores,
   heading: line,
   tags: z.tuple([tag], tag),
@@ -81,3 +92,8 @@ export const NEXT_LABEL: Record<Page["category"], string> = {
   導入検討: "試し方",
   新しい知識: "自分との関係",
 };
+
+// The day the news first came out: the oldest of its sources.
+export function publishedOn(page: Page): string | null {
+  return page.sources.flatMap((s) => s.published_on ?? []).toSorted()[0] ?? null;
+}

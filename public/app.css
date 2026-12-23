@@ -56,7 +56,6 @@ button {
 }
 
 button:active:not(:disabled),
-.tile:active,
 .row:active {
   opacity: 0.65;
 }
@@ -118,9 +117,7 @@ h2 {
   fill: currentColor;
 }
 #left-count .icon,
-.tile-left .icon,
-.back .icon,
-.doc-items summary .icon {
+.back .icon {
   margin-right: 5px;
 }
 .sr-only {
@@ -188,26 +185,10 @@ h2 {
   margin: 16px 0 8px;
   flex-wrap: wrap;
 }
-.page-head h1,
-.doc-header h1 {
+.page-head h1 {
   font-size: 20px;
   line-height: 1.4;
   margin: 0;
-}
-.filters {
-  display: flex;
-  gap: 8px 16px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.filters label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.filters select {
-  font: inherit;
-  padding: 3px 6px;
 }
 .empty {
   color: var(--muted);
@@ -236,88 +217,6 @@ progress::-moz-progress-bar {
 .site-icon {
   margin-right: 6px;
   vertical-align: -3px;
-}
-
-/* ---- digest list ---- */
-
-.day {
-  display: grid;
-  grid-template-columns: 124px 1fr;
-  gap: 12px;
-  padding: 8px 0;
-  border-top: 1px solid var(--border);
-}
-.day h2 {
-  margin: 8px 0 0;
-  font-size: 13px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
-  gap: 8px;
-}
-.tile {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 4px 8px;
-  align-content: start;
-  padding: 7px 12px 9px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  text-decoration: none;
-}
-.tile:hover {
-  border-color: var(--accent);
-}
-.tile-name {
-  font-weight: 600;
-}
-.tile-left {
-  color: var(--muted);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-.tile-left b {
-  color: var(--text);
-}
-.tile progress,
-.tile-title {
-  grid-column: 1 / -1;
-  width: 100%;
-}
-.tile-title {
-  color: var(--muted);
-  font-size: 12px;
-}
-.tile.done {
-  background: none;
-}
-.tile.done .tile-name {
-  color: var(--muted);
-  font-weight: 400;
-}
-
-.list-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-  color: var(--muted);
-  font-size: 13px;
-}
-.pager {
-  display: flex;
-  gap: 6px;
-}
-.pager button:disabled {
-  opacity: 0.4;
-  cursor: default;
 }
 
 /* ---- digest detail: a list pane and a reader pane, each scrolling alone ---- */
@@ -355,10 +254,6 @@ progress::-moz-progress-bar {
 }
 .back {
   display: none;
-}
-.doc-meta {
-  color: var(--muted);
-  font-size: 13px;
 }
 .toolbar {
   display: flex;
@@ -512,6 +407,26 @@ kbd {
   color: var(--muted);
 }
 
+.row-end {
+  display: grid;
+  align-content: start;
+  justify-items: end;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.more-rows {
+  height: 48px;
+}
+.topic-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
 .row-side {
   display: grid;
   gap: 2px;
@@ -532,6 +447,19 @@ kbd {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+.sort input {
+  padding: 3px 4px;
+  border: 1px solid var(--control);
+  border-radius: 4px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+.via {
+  display: inline-flex;
+  align-items: center;
 }
 .sort select {
   padding: 4px 6px;
@@ -593,7 +521,6 @@ kbd {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
-  margin-bottom: 14px;
 }
 .tag {
   padding: 1px 10px;
@@ -843,30 +770,6 @@ a.source:hover {
   color: var(--on-accent);
 }
 
-.doc-items {
-  padding: 10px 16px;
-}
-.doc-items summary {
-  cursor: pointer;
-  font-weight: 600;
-}
-.item-section {
-  font-size: 13px;
-  margin: 12px 0 4px;
-}
-.item-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-.item-table td {
-  display: block;
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.item-table td:last-child {
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--border);
-}
 .kind {
   color: var(--muted);
   font-size: 12px;
@@ -1000,20 +903,6 @@ a.source:hover {
   .login-box input {
     font-size: 16px;
   }
-  .day {
-    grid-template-columns: 1fr;
-    gap: 4px;
-  }
-  .day h2 {
-    margin: 0;
-  }
-  .tiles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .tile {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
-  }
   .hit-meta {
     display: block;
     margin: 0;
@@ -1022,9 +911,6 @@ a.source:hover {
   /* One pane at a time: the list, or the topic picked from it. */
   .doc-head {
     padding: 8px 12px;
-  }
-  .doc-meta {
-    display: none;
   }
   .panes {
     grid-template-columns: minmax(0, 1fr);

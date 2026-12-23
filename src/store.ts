@@ -29,6 +29,9 @@ export type TopicRow = {
   body_md: string | null;
   page: Page | null;
   position: number;
+  created_at: string;
+  // YYYY-MM-DD in Japan.
+  registered_on: string;
 };
 
 type StoredTopicRow = Omit<TopicRow, "page"> & { page: string | null };
@@ -88,17 +91,28 @@ export type DocumentListItem = DocumentRow & {
   untriaged_count: number;
 };
 
+// The Outline import registered months of topics in one day; for those the
+// digest's own date says when they came in.
+export const REGISTERED_ON = `CASE
+  WHEN d.source = 'outline-import' AND d.period_end IS NOT NULL THEN d.period_end
+  ELSE date(t.created_at, '+9 hours')
+END`;
+
+export type TopicFull = TopicRow & {
+  feed: string;
+  document_title: string;
+  triage: TriageRow | null;
+  tags: string[];
+  sources: TopicSourceRow[];
+  suggestions: SuggestionRow[];
+};
+
 export type DocumentDetail = DocumentRow & {
-  topics: (TopicRow & {
-    triage: TriageRow | null;
-    tags: string[];
-    sources: TopicSourceRow[];
-    suggestions: SuggestionRow[];
-  })[];
+  topics: TopicFull[];
   items: ItemRow[];
 };
 
-const UNTRIAGED_COND = `(
+export const UNTRIAGED_COND = `(
   tr.topic_id IS NULL OR (
     tr.interest IS NULL AND tr.task_flag = 0 AND tr.read_at IS NULL
     AND (tr.comment IS NULL OR tr.comment = '')
@@ -154,19 +168,35 @@ export function listDocuments(
 export function getDocument(db: Database, id: string): DocumentDetail | null {
   const doc = db.query<DocumentRow, [string]>("SELECT * FROM documents WHERE id = ?").get(id);
   if (!doc) return null;
-  const topics = db
-    .query<StoredTopicRow, [string]>(
-      "SELECT * FROM topics WHERE document_id = ? ORDER BY position, id",
+  const topicIds = db
+    .query<{ id: number }, [string]>(
+      "SELECT id FROM topics WHERE document_id = ? ORDER BY position, id",
     )
     .all(id)
-    .map((t) => ({ ...t, page: parsePage(t.page) }));
-  const topicIds = topics.map((t) => t.id);
+    .map((t) => t.id);
+  const items = db
+    .query<ItemRow, [string]>("SELECT * FROM items WHERE document_id = ? ORDER BY position, id")
+    .all(id);
+  return { ...doc, topics: getTopics(db, topicIds), items };
+}
+
+// In the order of the given ids; unknown ids are left out.
+export function getTopics(db: Database, topicIds: number[]): TopicFull[] {
+  const rows = new Map<number, StoredTopicRow & { feed: string; document_title: string }>();
   const triages = new Map<number, TriageRow>();
   const tagsByTopic = new Map<number, string[]>();
   const sourcesByTopic = new Map<number, TopicSourceRow[]>();
   const suggestionsByTopic = new Map<number, SuggestionRow[]>();
   if (topicIds.length > 0) {
     const marks = topicIds.map(() => "?").join(",");
+    for (const t of db
+      .query<StoredTopicRow & { feed: string; document_title: string }, number[]>(
+        `SELECT t.*, ${REGISTERED_ON} AS registered_on, d.feed, d.title AS document_title
+         FROM topics t JOIN documents d ON d.id = t.document_id WHERE t.id IN (${marks})`,
+      )
+      .all(...topicIds)) {
+      rows.set(t.id, t);
+    }
     for (const t of db
       .query<TriageRow, number[]>(`SELECT * FROM triage WHERE topic_id IN (${marks})`)
       .all(...topicIds)) {
@@ -200,20 +230,16 @@ export function getDocument(db: Database, id: string): DocumentDetail | null {
       suggestionsByTopic.set(s.topic_id, list);
     }
   }
-  const items = db
-    .query<ItemRow, [string]>("SELECT * FROM items WHERE document_id = ? ORDER BY position, id")
-    .all(id);
-  return {
-    ...doc,
-    topics: topics.map((t) => ({
+  return topicIds
+    .flatMap((id) => rows.get(id) ?? [])
+    .map((t) => ({
       ...t,
+      page: parsePage(t.page),
       triage: triages.get(t.id) ?? null,
       tags: tagsByTopic.get(t.id) ?? [],
       sources: sourcesByTopic.get(t.id) ?? [],
       suggestions: suggestionsByTopic.get(t.id) ?? [],
-    })),
-    items,
-  };
+    }));
 }
 
 export function listFeeds(db: Database): string[] {
@@ -234,7 +260,7 @@ export type TopicDetail = TopicRow & {
 export function getTopicDetail(db: Database, topicId: number): TopicDetail | null {
   const row = db
     .query<StoredTopicRow & { document_title: string; feed: string }, [number]>(
-      `SELECT t.*, d.title AS document_title, d.feed
+      `SELECT t.*, ${REGISTERED_ON} AS registered_on, d.title AS document_title, d.feed
        FROM topics t JOIN documents d ON d.id = t.document_id
        WHERE t.id = ?`,
     )
@@ -262,6 +288,8 @@ export type SearchHit = {
   feed: string;
   period_end: string | null;
   heading: string;
+  // Only for items; a topic opens in the reader.
+  url: string | null;
   snippet: string;
 };
 
@@ -300,12 +328,13 @@ export function search(db: Database, q: string, limit = 50): SearchHit[] {
         feed: string;
         period_end: string | null;
         name: string;
+        url: string | null;
         description: string | null;
       },
       [string, string, string, number]
     >(
       `SELECT i.id AS item_id, i.document_id, d.title AS document_title, d.feed, d.period_end,
-         i.name, i.description
+         i.name, i.url, i.description
        FROM items i JOIN documents d ON d.id = i.document_id
        WHERE i.name LIKE ? ESCAPE '\\' OR i.description LIKE ? ESCAPE '\\' OR i.url LIKE ? ESCAPE '\\'
        ORDER BY COALESCE(d.period_end, d.created_at) DESC
@@ -331,6 +360,7 @@ export function search(db: Database, q: string, limit = 50): SearchHit[] {
       feed: r.feed,
       period_end: r.period_end,
       heading: r.heading,
+      url: null,
       snippet: snippetOf(r.summary ?? r.body_md),
     })),
     ...itemRows.map((r) => ({
@@ -342,6 +372,7 @@ export function search(db: Database, q: string, limit = 50): SearchHit[] {
       feed: r.feed,
       period_end: r.period_end,
       heading: r.name,
+      url: r.url,
       snippet: snippetOf(r.description),
     })),
   ];

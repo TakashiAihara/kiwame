@@ -4,7 +4,6 @@ export type Config = {
   apiToken: string | null;
   outlineApiUrl: string;
   outlineApiKey: string | null;
-  outlineWebUrl: string | null;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -18,6 +17,5 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     apiToken: env.KIWAME_API_TOKEN || null,
     outlineApiUrl: env.OUTLINE_API_URL ?? "https://outline.takashiaihara.site/api",
     outlineApiKey: env.OUTLINE_API_KEY || env.OUTLINE_HOME_API_KEY || null,
-    outlineWebUrl: env.OUTLINE_WEB_URL || null,
   };
 }

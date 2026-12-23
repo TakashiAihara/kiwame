@@ -30,13 +30,7 @@ import {
   setSuggestionResult,
   topicSuggestions,
 } from "./store.ts";
-import {
-  renderListInner,
-  renderSearchResults,
-  renderSuggestions,
-  renderTriage,
-  type ListView,
-} from "./web.ts";
+import { renderSearchResults, renderSuggestions, renderTriage } from "./web.ts";
 
 export type ApiEnv = { Variables: { db: Database } };
 
@@ -111,18 +105,6 @@ export function createApi(): Hono<ApiEnv> {
     const offset = Math.max(Number(c.req.query("offset") ?? "0") || 0, 0);
     const db = dbOf(c);
     const { documents, total } = listDocuments(db, { feed, untriaged, limit, offset });
-    if (wantsHtml(c)) {
-      const view: ListView = {
-        documents,
-        total,
-        limit,
-        offset,
-        feeds: [],
-        feed: feed ?? "",
-        untriaged,
-      };
-      return c.html(renderListInner(view));
-    }
     return c.json({ documents, total, limit, offset });
   });
 

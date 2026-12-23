@@ -7,7 +7,7 @@ import { openDb } from "../src/db.ts";
 import { upsertDigest } from "../src/ingest.ts";
 import { digestInputSchema } from "../src/schema.ts";
 import { getDocument, search, setTopicTags } from "../src/store.ts";
-import { renderDetailPage, renderTopic } from "../src/web.ts";
+import { renderTopic } from "../src/web.ts";
 import { totalScore } from "../src/page.ts";
 import { page } from "./page.ts";
 
@@ -26,9 +26,9 @@ test("a page that breaks the type is refused at the field that is wrong", () => 
   expect(errorsOf({ ...page(), body_md: "#### x" })).toEqual(["topics.0.page"]);
   expect(errorsOf({ ...page(), next: ["a\n* b"] })).toEqual(["topics.0.page.next.0"]);
   expect(errorsOf({ ...page(), next: ["a".repeat(101)] })).toEqual(["topics.0.page.next.0"]);
-  expect(errorsOf({ ...page(), sources: [{ title: "s", url: "javascript:1" }] })).toEqual([
-    "topics.0.page.sources.0.url",
-  ]);
+  expect(
+    errorsOf({ ...page(), sources: [{ via: ["x"], title: "s", url: "javascript:1" }] }),
+  ).toEqual(["topics.0.page.sources.0.url"]);
 });
 
 test("the author's tags have one spelling", () => {
@@ -110,32 +110,4 @@ test("the total is the sum of the five scores", () => {
   const scores = { urgency: 20, importance: 19, relevance: 18, learning: 7, improvement: 0 };
   expect(totalScore(scores)).toBe(64);
   expect(errorsOf({ ...page(), scores })).toBeUndefined();
-});
-
-test("the list puts the highest total first", () => {
-  const db = openDb(":memory:");
-  const topicOf = (key: string, urgency: number, importance: number, relevance: number) => ({
-    topic_key: key,
-    page: page({
-      heading: key,
-      scores: { urgency, importance, relevance, learning: 1, improvement: 1 },
-    }),
-  });
-  const { documentId } = upsertDigest(
-    db,
-    digestInputSchema.parse({
-      feed: "f",
-      title: "t",
-      topics: [topicOf("low", 1, 1, 5), topicOf("tie", 4, 3, 1), topicOf("top", 3, 4, 5)],
-    }),
-  );
-  const html = renderDetailPage(getDocument(db, documentId)!, null);
-  const order = [...html.matchAll(/class="row"[\s\S]*?class="heading">.*?<\/span>/g)].map(
-    (m) => m[0].match(/(low|tie|top)<\/span>/)?.[1],
-  );
-  expect(order).toEqual(["top", "tie", "low"]);
-  expect(html).toContain('aria-label="緊急度 3、重要度 4、関連度 5、学び 1、改善 1"');
-  expect(errorsOf({ ...page(), scores: { ...page().scores, improvement: 21 } })).toEqual([
-    "topics.0.page.scores.improvement",
-  ]);
 });

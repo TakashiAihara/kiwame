@@ -14,6 +14,7 @@
       "topic_key": "https://example.com/post",
       "page": {
         "category": "導入検討",
+        "model": "swe-2-flash-max",
         "heading": "何が起きたか、何かが分かる題",
         "tags": ["claude-code", "vulnerability"],
         "scores": {
@@ -30,7 +31,14 @@
         "caution": ["気になる点。導入検討だけにある欄。"],
         "tasks": ["着手できる作業"],
         "questions": [{ "question": "次に抱く疑問", "answer": "簡単な答え" }],
-        "sources": [{ "title": "記事の題", "url": "https://example.com/post" }]
+        "sources": [
+          {
+            "via": ["hatebu"],
+            "title": "記事の題",
+            "url": "https://example.com/post",
+            "published_on": "2026-12-21"
+          }
+        ]
       }
     }
   ],
@@ -41,6 +49,9 @@
 - `page` の型の正本は `src/page.ts` の `pageSchema`。欄の不足、知らない欄、改行、100 文字を超える行は 400 で拒否し、どの欄かを返す
 - `page` の `tags` は書いた側 (AI) のタグ。英小文字と数字をハイフンでつなぐ。ユーザーのタグは `PUT /topics/:id/tags` で別に持ち、再登録しても消えない
 - 英字を含む語と日本語の間の半角スペースは、登録のときに kiwame が入れる (`skills.shで` → `skills.sh で`)。数字だけの所 (`約9,100個`) と `sources` の題は変えない
+- `model` はページを書いたモデルの名前
+- `sources[].via` は見つけた場所 (出典)。`hatebu` / `x` / `qiita` / `zenn` / `google-news` / `discover` / `github-trending`。増やすときは `src/via.ts` に表示名を足す。同じ記事が複数の場所に出たら全部書く
+- `sources[].published_on` は記事の公開日 (YYYY-MM-DD)。話題の公開日は、その中で一番古い日
 - `scores` は各 0〜20 の整数で、5 つの合計が総合 (100 点満点)。`urgency` 緊急度 (放っておくといつ困るか) / `importance` 重要度 (影響や効果の大きさ) / `relevance` 関連度 (読者が使っている物に当たるか) / `learning` 学び (長く使える知識か) / `improvement` 改善 (作業の進め方が良くなるか)。総合は送らない。kiwame が足し、一覧の既定の並びに使う
 - `tasks` と `questions` は suggestions に写し、選んだか・答えたかの状態をそこで持つ。`answer` を省いた質問は「回答待ち」になる
 - 古い形 (`heading` / `category` / `summary` / `body_md` / `sources` を topic に直接書く) も受ける。`publish-md` と `import-outline` が使っている
