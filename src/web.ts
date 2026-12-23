@@ -4,7 +4,7 @@ import faviconSvg from "../public/favicon.svg" with { type: "text" };
 import { icon, ICON_SPRITE, type IconName } from "./icons.ts";
 import { NEXT_LABEL, publishedOn, totalScore, type Page } from "./page.ts";
 import { TOPIC_SORTS, type TopicFilter, type TopicList, type TopicSort } from "./topic-list.ts";
-import type { ItemFilter, ItemList, SeenItem } from "./item-list.ts";
+import type { ItemFilter, ItemList, SeenItem, SeenKind } from "./item-list.ts";
 import type { RequestStatus } from "./page-requests.ts";
 import { linkKey, type SeenEntry } from "./seen.ts";
 import { viaLabel, viasOf, viaSite } from "./via.ts";
@@ -56,7 +56,9 @@ ${ICON_SPRITE}
   <a class="brand" href="/">kiwame</a>
   <nav class="site-nav" aria-label="画面">
     ${navLink("/", "inbox", "話題", current)}
-    ${navLink("/items", "eye", "見かけたもの", current)}
+    ${Object.values(SEEN_PAGES)
+      .map((p) => navLink(p.path, p.icon, p.label, current))
+      .join("")}
   </nav>
   <form class="header-search" action="/search" method="get" role="search">
     ${searchInput}
@@ -509,16 +511,6 @@ export type ItemsView = {
   requests: Map<string, RequestStatus>;
 };
 
-const SECTION_ICON: Record<string, IconName> = {
-  "ツール・サービス": "wrench",
-  用語: "book-open",
-  "GitHub repo": "git-fork",
-  記事: "newspaper",
-  拾わなかったもの: "x",
-};
-
-const sectionIcon = (section: string): string => icon(SECTION_ICON[section] ?? "info");
-
 const NUMBER = new Intl.NumberFormat("en-US");
 
 function repoFactsHtml({
@@ -575,65 +567,109 @@ function renderPromotion(item: SeenItem, view: ItemsView): string {
     : `<a class="promote has-page" href="/#topic-${topicId}" aria-label="ページを開く" title="ページを開く">${icon("file-text")}</a>`;
 }
 
-function renderItem(item: SeenItem, view: ItemsView): string {
-  const url = safeHref(item.url);
-  const name = url
-    ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${siteIcon(hostOf(url))}${escapeHtml(item.name)}</a>`
-    : `<b>${escapeHtml(item.name)}</b>`;
-  return `<li class="seen"><span class="seen-name">${name}</span><span>${escapeHtml(item.description ?? "")}</span><span class="seen-facts">${renderFacts(item.entry)}</span><span class="seen-via">${item.vias.map(viaBadge).join("")}</span><span class="seen-page">${renderPromotion(item, view)}</span></li>`;
+function outLink(url: string | null, html: string): string {
+  const href = safeHref(url);
+  return href
+    ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${html}</a>`
+    : html;
 }
 
-// Runs of the same day and section share a heading; a page that starts in the
-// middle of a run goes on without repeating it.
-function renderItemRows(view: ItemsView): string {
-  const { list, filter } = view;
+function seenMeta(item: SeenItem): string {
+  const days =
+    item.days > 1
+      ? `<span title="見かけた日数">${icon("calendar-days")}${item.days} 日</span>`
+      : "";
+  return `<div class="seen-meta">${renderFacts(item.entry)}${days}${item.vias.map(viaBadge).join("")}<time title="最後に見かけた日">${item.day}</time></div>`;
+}
+
+function renderArticle(item: SeenItem, view: ItemsView): string {
+  const facts = renderFacts(item.entry);
+  const host = hostOf(item.url ?? "").replace(/^www\./, "");
+  // Many of the older articles were stored with a cut-off address as the name.
+  const unnamed = host !== "" && item.name.startsWith(host) && item.description;
+  const title = unnamed || item.name;
+  const about = unnamed ? "" : item.description;
+  return `<li class="seen-article">
+  <div><h3>${outLink(item.url, `${siteIcon(hostOf(item.url ?? ""))}${escapeHtml(title)}`)}</h3>
+  ${about ? `<p>${escapeHtml(about)}</p>` : ""}
+  <div class="seen-meta">${escapeHtml(host)}${facts}${item.vias.map(viaBadge).join("")}</div></div>
+  ${renderPromotion(item, view)}
+</li>`;
+}
+
+function renderCard(item: SeenItem, view: ItemsView): string {
+  return `<li class="seen-card">
+  <div class="seen-card-head"><h3>${outLink(item.url, escapeHtml(item.name))}</h3>${renderPromotion(item, view)}</div>
+  <p>${escapeHtml(item.description ?? "")}</p>
+  ${seenMeta(item)}
+</li>`;
+}
+
+function renderTerm(item: SeenItem): string {
+  return `<div class="seen-term"><dt>${escapeHtml(item.name)}</dt><dd>${escapeHtml(item.description ?? "")}${seenMeta(item)}</dd></div>`;
+}
+
+// A page that starts in the middle of a day goes on without repeating the date.
+function renderArticles(view: ItemsView): string {
   const html: string[] = [];
-  let { previous } = list;
+  let day = view.list.previous?.day;
   let rows: string[] = [];
   const flush = () => {
-    if (rows.length) html.push(`<ul class="seen-list">${rows.join("\n")}</ul>`);
+    if (rows.length) html.push(`<ul class="seen-articles">${rows.join("\n")}</ul>`);
     rows = [];
   };
-  for (const item of list.items) {
-    const newDay = item.day !== previous?.day;
-    if (newDay || item.section !== previous?.section) {
+  for (const item of view.list.items) {
+    if (item.day !== day) {
       flush();
-      if (newDay) html.push(`<h2 class="seen-day"><time>${item.day}</time></h2>`);
-      html.push(
-        `<h3 class="seen-section">${sectionIcon(item.section)}${escapeHtml(item.section)}</h3>`,
-      );
+      html.push(`<h2 class="seen-day"><time>${item.day}</time></h2>`);
+      day = item.day;
     }
-    rows.push(renderItem(item, view));
-    previous = item;
+    rows.push(renderArticle(item, view));
   }
   flush();
-  if (list.hasMore) {
-    const query = new URLSearchParams({ offset: String(filter.offset + filter.limit) });
-    if (filter.via) query.set("via", filter.via);
-    if (filter.from) query.set("from", filter.from);
-    if (filter.to) query.set("to", filter.to);
-    for (const section of filter.sections) query.append("section", section);
-    html.push(
-      `<div class="more-rows" hx-get="/items?${escapeHtml(query.toString())}" hx-trigger="intersect once" hx-select="#item-rows > *" hx-swap="outerHTML"></div>`,
-    );
+  return html.join("\n");
+}
+
+export const SEEN_PAGES: Record<SeenKind, { path: string; label: string; icon: IconName }> = {
+  article: { path: "/articles", label: "記事", icon: "newspaper" },
+  repo: { path: "/repos", label: "リポジトリ", icon: "git-fork" },
+  tool: { path: "/tools", label: "ツール", icon: "wrench" },
+  term: { path: "/terms", label: "用語", icon: "book-open" },
+};
+
+function renderItemRows(view: ItemsView): string {
+  const { list, filter } = view;
+  const { items } = list;
+  if (items.length === 0) {
+    return filter.offset > 0 ? "" : `<p class="empty">条件に合うものがありません</p>`;
   }
-  return html.join("\n") || `<p class="empty">条件に合うものがありません</p>`;
+  const rows =
+    filter.kind === "article"
+      ? renderArticles(view)
+      : filter.kind === "term"
+        ? `<dl class="seen-terms">${items.map(renderTerm).join("\n")}</dl>`
+        : `<ul class="seen-cards">${items.map((item) => renderCard(item, view)).join("\n")}</ul>`;
+  if (!list.hasMore) return rows;
+
+  const query = new URLSearchParams({ offset: String(filter.offset + filter.limit) });
+  if (filter.via) query.set("via", filter.via);
+  if (filter.from) query.set("from", filter.from);
+  if (filter.to) query.set("to", filter.to);
+  return `${rows}
+<div class="more-rows" hx-get="${SEEN_PAGES[filter.kind].path}?${escapeHtml(query.toString())}" hx-trigger="intersect once" hx-select="#item-rows > *" hx-swap="outerHTML"></div>`;
 }
 
 export function renderItemsPage(view: ItemsView): string {
   const { list, filter, vias } = view;
-  const chips = list.sections.map(
-    ({ section, count }, i) =>
-      `<label class="chip check" title="${escapeHtml(section)}"><input type="checkbox" id="section-${i}" name="section" value="${escapeHtml(section)}" aria-label="${escapeHtml(section)}"${filter.sections.includes(section) ? " checked" : ""}>${sectionIcon(section)}${count}</label>`,
-  );
-  const body = `<h1 class="sr-only">見かけたもの</h1>
-<form class="toolbar" id="item-toolbar" action="/items" hx-get="/items" hx-trigger="${FILTER_TRIGGER}" hx-target="#item-rows" hx-select="#item-rows" hx-swap="outerHTML" hx-select-oob="#item-toolbar" hx-push-url="true">
-  <span class="chips">${chips.join("\n")}</span>
+  const { path, label, icon: name } = SEEN_PAGES[filter.kind];
+  const body = `<h1 class="sr-only">${label}</h1>
+<form class="toolbar" id="item-toolbar" action="${path}" hx-get="${path}" hx-trigger="${FILTER_TRIGGER}" hx-target="#item-rows" hx-select="#item-rows" hx-swap="outerHTML" hx-select-oob="#item-toolbar" hx-push-url="true">
+  <span class="seen-total" title="件数">${icon(name)}<b>${NUMBER.format(list.total)}</b></span>
   ${renderViaSelect(vias, filter.via)}
   ${renderDateRange(filter)}
 </form>
 <div id="item-rows">${renderItemRows(view)}</div>`;
-  return layout("見かけたもの", body, { current: "/items" });
+  return layout(label, body, { current: path });
 }
 
 // ---- search ----

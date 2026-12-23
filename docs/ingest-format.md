@@ -89,7 +89,7 @@
 - `model` はページを書いたモデルの名前
 - `sources[].via` は見つけた場所 (出典)。`hatebu` / `x` / `qiita` / `zenn` / `google-news` / `discover` / `github-trending`。増やすときは `src/via.ts` に表示名を足す。同じ記事が複数の場所に出たら全部書く
 - `sources[].published_on` は記事の公開日 (YYYY-MM-DD)。話題の公開日は、その中で一番古い日
-- `seen` は「見かけたもの」。話題にしたものも、しなかったものも全部入れる。種類ごとに型が違い、正本は `src/seen.ts`。省いてよいのは `published_on` / `language` / `stars` / ツールの `url`
+- `seen` は「見かけたもの」。話題にしたものも、しなかったものも全部入れる。種類ごとに型も画面も違い、型の正本は `src/seen.ts`。省いてよいのは `published_on` / `language` / `stars` / ツールの `url`
 - 話題の `sources` に同じ URL があれば、「見かけたもの」の行からその話題が開ける。印は送らない。GitHub は `owner/name` が同じなら同じものとみなす
 - `fetched` は、その期間に出典ごとに何件取れたか。`period` の `start` と `end` が要る。省いて再登録すると前の値が残る。取れて 0 件だった出典は 0 と書き、取得に失敗した出典は書かない。`kiwame coverage` が、書かれていない日と出典を「まだ」と出す
 - `scores` は各 0〜20 の整数で、5 つの合計が総合 (100 点満点)。`urgency` 緊急度 (放っておくといつ困るか) / `importance` 重要度 (影響や効果の大きさ) / `relevance` 関連度 (読者が使っている物に当たるか) / `learning` 学び (長く使える知識か) / `improvement` 改善 (作業の進め方が良くなるか)。総合は送らない。kiwame が足し、一覧の既定の並びに使う。`urgency` が 12 以上 (今週から今月の間に困る) の話題は、総合に関わらず先頭に並ぶ

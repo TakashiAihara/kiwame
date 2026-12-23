@@ -3,27 +3,32 @@ import { linkKey, type SeenEntry } from "./seen.ts";
 import { registeredOn } from "./store.ts";
 import { feedsOf, viasOf } from "./via.ts";
 
-// In the order they appear within a day.
-export const ITEM_SECTIONS = [
-  "ツール・サービス",
-  "用語",
-  "GitHub repo",
-  "記事",
-  "拾わなかったもの",
-] as const;
+export type SeenKind = SeenEntry["kind"];
 
-const SECTION = `COALESCE(i.section, CASE i.kind
-  WHEN 'tool' THEN 'ツール・サービス' WHEN 'term' THEN '用語' WHEN 'other' THEN '用語' WHEN 'repo' THEN 'GitHub repo'
-  ELSE '記事' END)`;
-const SECTION_ORDER = `CASE ${SECTION} ${ITEM_SECTIONS.map((s, i) => `WHEN '${s}' THEN ${i}`).join(" ")} ELSE ${ITEM_SECTIONS.length} END`;
+// The older form called a post "post" and a term "other".
+const KINDS: Record<SeenKind, string> = {
+  article: "'article', 'post'",
+  repo: "'repo'",
+  tool: "'tool'",
+  term: "'term', 'other'",
+};
+
+// What makes two rows the same thing: shown once, however often it turned up.
+const SAME: Record<SeenKind, string> = {
+  article: "COALESCE(i.url, i.id)",
+  repo: "lower(i.name)",
+  tool: "lower(i.name)",
+  term: "lower(i.name)",
+};
+
 const DAY = registeredOn("d.created_at");
 
 export type ItemFilter = {
+  kind: SeenKind;
   via?: string | undefined;
   // Registration dates, both inclusive.
   from?: string | undefined;
   to?: string | undefined;
-  sections: string[];
   limit: number;
   offset: number;
 };
@@ -33,8 +38,9 @@ export type SeenItem = {
   name: string;
   url: string | null;
   description: string | null;
-  section: string;
+  // The last day it turned up, and on how many days it did.
   day: string;
+  days: number;
   vias: string[];
   // The fields of its own kind; null for the older form, which had none.
   entry: SeenEntry | null;
@@ -42,15 +48,14 @@ export type SeenItem = {
 
 export type ItemList = {
   items: SeenItem[];
-  // The item just before this page, so that a page can continue its group.
+  // The item just before this page, so that a page can continue its day.
   previous: SeenItem | null;
   hasMore: boolean;
-  // Ignores the section filter.
-  sections: { section: string; count: number }[];
+  total: number;
 };
 
 export function listItems(db: Database, filter: ItemFilter): ItemList {
-  const scope = ["1"];
+  const scope = [`i.kind IN (${KINDS[filter.kind]})`];
   const params: string[] = [];
   if (filter.via) {
     const feeds = feedsOf(filter.via);
@@ -69,32 +74,38 @@ export function listItems(db: Database, filter: ItemFilter): ItemList {
     params.push(filter.to);
   }
   const from = `FROM items i JOIN documents d ON d.id = i.document_id WHERE ${scope.join(" AND ")}`;
+  const same = SAME[filter.kind];
 
-  const counts = new Map(
-    db
-      .query<{ section: string; count: number }, string[]>(
-        `SELECT ${SECTION} AS section, COUNT(*) AS count ${from} GROUP BY 1`,
-      )
-      .all(...params)
-      .map((r) => [r.section, r.count]),
-  );
-  const inSections = filter.sections.length
-    ? `AND ${SECTION} IN (${filter.sections.map(() => "?").join(",")})`
-    : "";
+  const { total } = db
+    .query<{ total: number }, string[]>(`SELECT COUNT(DISTINCT ${same}) AS total ${from}`)
+    .get(...params)!;
   const before = filter.offset > 0 ? 1 : 0;
+  // SQLite takes the plain columns from the row that holds the MAX.
   const rows = db
     .query<
-      Omit<SeenItem, "vias" | "entry"> & { via: string | null; entry: string | null; feed: string },
+      Omit<SeenItem, "vias" | "entry"> & {
+        via: string | null;
+        entry: string | null;
+        feed: string;
+        last: string;
+      },
       (string | number)[]
     >(
-      `SELECT i.id, i.name, i.url, i.description, i.via, i.entry, d.feed, ${SECTION} AS section, ${DAY} AS day
-       ${from} ${inSections}
-       ORDER BY day DESC, ${SECTION_ORDER}, d.feed, i.position, i.id
+      `SELECT i.id, i.name, i.url, i.description, i.via, i.entry, i.position, d.feed,
+         ${DAY} AS day, COUNT(DISTINCT ${DAY}) AS days,
+         MAX(${DAY} || printf('%012d', i.id)) AS last
+       ${from} GROUP BY ${same}
+       ORDER BY day DESC, ${filter.kind === "article" ? "" : "days DESC,"} d.feed, i.position, i.id
        LIMIT ? OFFSET ?`,
     )
-    .all(...params, ...filter.sections, filter.limit + before + 1, filter.offset - before)
-    .map(({ via, entry, feed, ...row }) => ({
-      ...row,
+    .all(...params, filter.limit + before + 1, filter.offset - before)
+    .map(({ id, name, url, description, day, days, via, entry, feed }) => ({
+      id,
+      name,
+      url,
+      description,
+      day,
+      days,
       entry: entry ? (JSON.parse(entry) as SeenEntry) : null,
       vias: via ? (JSON.parse(via) as string[]) : viasOf(feed, null),
     }));
@@ -102,11 +113,7 @@ export function listItems(db: Database, filter: ItemFilter): ItemList {
     items: rows.slice(before, before + filter.limit),
     previous: before ? (rows[0] ?? null) : null,
     hasMore: rows.length > before + filter.limit,
-    sections: ITEM_SECTIONS.flatMap((section) => {
-      const count = counts.get(section);
-      // A chosen section stays listed at zero: its chip is the way to unchoose it.
-      return count || filter.sections.includes(section) ? [{ section, count: count ?? 0 }] : [];
-    }),
+    total,
   };
 }
 

@@ -5,7 +5,7 @@ import { loadConfig, type Config } from "./config.ts";
 import { nowIso, openDb } from "./db.ts";
 import { createApi, type ApiEnv } from "./api.ts";
 import { getTopics, search } from "./store.ts";
-import { listItems, repoFacts, type ItemFilter } from "./item-list.ts";
+import { listItems, repoFacts, type ItemFilter, type SeenKind } from "./item-list.ts";
 import { pagesByLink, requestStatuses } from "./page-requests.ts";
 import { isTopicSort, listTopics, listVias, type TopicFilter } from "./topic-list.ts";
 import {
@@ -13,6 +13,7 @@ import {
   renderSearchPage,
   renderTopic,
   renderTopicsPage,
+  SEEN_PAGES,
   HEAD_COMMON,
   type RepoFacts,
 } from "./web.ts";
@@ -112,7 +113,7 @@ app.get("/favicon/:host", (c) => favicon(c.req.param("host")));
 app.route("/api/v1", createApi());
 
 const TOPICS_PER_PAGE = 100;
-const ITEMS_PER_PAGE = 200;
+const ITEMS_PER_PAGE = 100;
 const SORT_COOKIE = "kiwame_sort";
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -145,22 +146,20 @@ app.get("/", (c) => {
   return c.html(renderTopicsPage({ filter, list: listTopics(db, filter), vias: listVias(db) }));
 });
 
-app.get("/items", (c) => {
-  const filter: ItemFilter = {
-    ...rangeOf(c),
-    sections: c.req.queries("section") ?? [],
-    limit: ITEMS_PER_PAGE,
-  };
-  return c.html(
-    renderItemsPage({
-      filter,
-      list: listItems(db, filter),
-      vias: listVias(db),
-      pages: pagesByLink(db),
-      requests: requestStatuses(db),
-    }),
-  );
-});
+for (const [kind, { path }] of Object.entries(SEEN_PAGES) as [SeenKind, { path: string }][]) {
+  app.get(path, (c) => {
+    const filter: ItemFilter = { kind, ...rangeOf(c), limit: ITEMS_PER_PAGE };
+    return c.html(
+      renderItemsPage({
+        filter,
+        list: listItems(db, filter),
+        vias: listVias(db),
+        pages: pagesByLink(db),
+        requests: requestStatuses(db),
+      }),
+    );
+  });
+}
 
 // Addresses from when topics were grouped by digest; the browser keeps #topic-<id>.
 app.get("/digest/:id", (c) => c.redirect("/"));

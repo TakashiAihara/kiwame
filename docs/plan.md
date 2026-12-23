@@ -50,7 +50,7 @@ FreshRSS の週次・日次抽出が作るダイジェストを、専用 Web UI 
 - アプリ基盤: Bun + Hono + htmx の API・Web UI と SQLite (bun:sqlite) を oi1/Coolify に立て、ingest API (構造化ダイジェストの登録口) を作る
 - 登録 CLI: AI/agent が構造化データを API 経由で登録する口 (publish pipeline の出力先にもなる)。publish 側 (skill / publish.py と `ta.news.google-foryou-digest`) を改修して CLI 登録に切り替え、Outline への新規文書出力を止める
 - 過去分の移行: Outline API から既存 318 文書を全件 import し、markdown を話題構造に parse して SQLite に入れる (一度きりの import ツール)。「見かけたもの」の子文書も items として取り込み、既存のチェック状態があれば初期の仕分け状態として引き継ぐ。import 件数と内容を検証し、問題なければ Outline 上のダイジェスト文書を削除して掃除する
-- UI は 2 画面: 全話題を 1 本に並べて仕分ける「話題」と、記事・リポジトリ・ツール・用語を日付ごとに眺める「見かけたもの」 (2026-12-24 変更。ダイジェスト単位の画面は無くした)
+- UI は、全話題を 1 本に並べて仕分ける「話題」と、見かけたものを種類ごとに眺める「記事」「リポジトリ」「ツール」「用語」の 5 画面 (2026-12-24 変更。ダイジェスト単位の画面は無くした)
 - 全文検索 (話題・見かけたもの両方が対象)
 - 仕分け結果は DB に保存。skill の仕訳回収 (手順 2) が UI の JSON export を読む形に改修し、基準 md と kaneo 起票が回ることを確認する。回収側は 4 verdict に翻訳せず、関心度 (1〜5) とタスク化フラグをそのまま読む
 - 実装は「ingest API + CLI + pipeline 切り替え + backfill」を先に通してから UI を載せる順が安全 (データの入口が先)

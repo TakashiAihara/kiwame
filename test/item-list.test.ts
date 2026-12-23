@@ -1,16 +1,14 @@
 import { expect, test } from "bun:test";
 import { openDb } from "../src/db.ts";
 import { upsertDigest } from "../src/ingest.ts";
-import { listItems, type ItemFilter } from "../src/item-list.ts";
+import { listItems, type ItemFilter, type SeenKind } from "../src/item-list.ts";
 import { digestInputSchema } from "../src/schema.ts";
 import { listVias } from "../src/topic-list.ts";
 import { renderItemsPage } from "../src/web.ts";
 
-const NO_PAGES = { vias: [], pages: new Map(), requests: new Map() };
-
 function setup() {
   const db = openDb(":memory:");
-  const register = (feed: string, end: string, ...items: object[]) =>
+  const register = (feed: string, end: string, content: object) =>
     upsertDigest(
       db,
       digestInputSchema.parse({
@@ -19,80 +17,114 @@ function setup() {
         source: "outline-import",
         period: { end },
         topics: [],
-        items,
+        ...content,
       }),
     );
-  register(
-    "hatebu-tech",
-    "2026-12-11",
-    { name: "article", url: "https://a.example.com", kind: "article", section: "記事" },
-    { name: "dropped", kind: "article", section: "拾わなかったもの" },
-    { name: "tool", kind: "tool", section: "ツール・サービス", description: "GitHubの道具" },
-  );
-  register(
-    "discover",
-    "2026-12-12",
-    { name: "repo", kind: "repo" },
-    { name: "term", kind: "other" },
-  );
-  upsertDigest(
-    db,
-    digestInputSchema.parse({
-      feed: "daily-picks",
-      title: "t",
-      source: "outline-import",
-      period: { end: "2026-12-10" },
-      topics: [],
-      seen: {
-        articles: [{ via: ["x", "zenn"], title: "both", url: "https://b.example.com", about: "a" }],
-      },
-    }),
-  );
-  const list = (filter: Partial<ItemFilter> = {}) =>
-    listItems(db, { sections: [], limit: 20, offset: 0, ...filter });
-  const names = (filter: Partial<ItemFilter> = {}) => list(filter).items.map((i) => i.name);
-  return { db, list, names };
+  const article = (name: string, kind = "article") => ({
+    name,
+    kind,
+    url: `https://a.example.com/${name}`,
+  });
+  register("hatebu-tech", "2026-12-11", {
+    items: [
+      article("first"),
+      article("second"),
+      { name: "Tool", kind: "tool", description: "GitHubの道具" },
+      { name: "word", kind: "other" },
+      { name: "O/Often", kind: "repo", description: "old" },
+    ],
+  });
+  register("discover", "2026-12-12", {
+    items: [article("post", "post"), { name: "o/once", kind: "repo" }],
+  });
+  register("daily-picks", "2026-12-13", {
+    seen: {
+      articles: [
+        { via: ["x", "zenn"], title: "again", url: "https://a.example.com/first", about: "a" },
+      ],
+      repos: [
+        { via: ["x"], name: "a/new", about: "a" },
+        { via: ["x"], name: "o/often", about: "new" },
+      ],
+      terms: [{ via: ["x"], name: "Word", about: "a", seen_in: ["https://a.example.com/first"] }],
+    },
+  });
+  const list = (kind: SeenKind, filter: Partial<ItemFilter> = {}) =>
+    listItems(db, { kind, limit: 20, offset: 0, ...filter });
+  const names = (kind: SeenKind, filter: Partial<ItemFilter> = {}) =>
+    list(kind, filter).items.map((i) => i.name);
+  const html = (kind: SeenKind, filter: Partial<ItemFilter> = {}) =>
+    renderItemsPage({
+      filter: { kind, limit: 20, offset: 0, ...filter },
+      list: list(kind, filter),
+      vias: [],
+      pages: new Map(),
+      requests: new Map(),
+    });
+  return { db, list, names, html };
 }
 
-test("items come newest day first, tools and terms before articles, the dropped ones last", () => {
-  expect(setup().names()).toEqual(["term", "repo", "tool", "article", "dropped", "both"]);
+test("each kind has its own list, the older names of a kind included", () => {
+  const { names } = setup();
+  expect(names("article")).toEqual(["again", "post", "second"]);
+  expect(names("repo")).toEqual(["o/often", "a/new", "o/once"]);
+  expect(names("tool")).toEqual(["Tool"]);
+  expect(names("term")).toEqual(["Word"]);
 });
 
-test("items are found by place, day and section; counts ignore the section", () => {
+test("a thing seen on several days is listed once, as last described", () => {
+  const { list } = setup();
+  const repos = list("repo");
+  expect(repos.total).toBe(3);
+  expect(repos.items[0]).toMatchObject({ description: "new", day: "2026-12-13", days: 2 });
+  expect(repos.items[1]).toMatchObject({ days: 1 });
+});
+
+test("a list narrows by place and day", () => {
   const { db, list, names } = setup();
-  expect(names({ via: "hatebu" })).toEqual(["tool", "article", "dropped"]);
-  expect(names({ via: "zenn" })).toEqual(["both"]);
-  expect(names({ from: "2026-12-11", to: "2026-12-11", sections: ["記事"] })).toEqual(["article"]);
-  expect(list({ sections: ["用語"] }).sections).toEqual([
-    { section: "ツール・サービス", count: 1 },
-    { section: "用語", count: 1 },
-    { section: "GitHub repo", count: 1 },
-    { section: "記事", count: 2 },
-    { section: "拾わなかったもの", count: 1 },
+  expect(names("article", { via: "hatebu" })).toEqual(["first", "second"]);
+  expect(names("article", { via: "zenn" })).toEqual(["again"]);
+  expect(names("article", { from: "2026-12-12", to: "2026-12-12" })).toEqual(["post"]);
+  expect(list("article", { to: "2026-12-11" })).toMatchObject({ total: 2 });
+  expect(list("article").items.map((i) => i.vias)).toEqual([
+    ["x", "zenn"],
+    ["discover"],
+    ["hatebu"],
   ]);
-  expect(list().items.at(-1)?.vias).toEqual(["x", "zenn"]);
-  expect(list().items[0]?.vias).toEqual(["discover"]);
   expect(listVias(db)).toEqual(["discover", "hatebu", "x", "zenn"]);
 });
 
-test("the next page goes on under the heading it stopped in", () => {
-  const { list } = setup();
-  const html = (offset: number, limit: number) => {
-    const filter: ItemFilter = { sections: [], limit, offset, via: "hatebu" };
-    return renderItemsPage({ filter, list: list(filter), ...NO_PAGES });
-  };
-  expect(html(0, 1)).toContain("offset=1&amp;via=hatebu");
-  expect(html(0, 3).match(/class="seen-day"/g)).toHaveLength(1);
-  const next = html(1, 2);
+test("the next page goes on under the date it stopped in, and keeps the filter", () => {
+  const { html, list } = setup();
+  const filter = { via: "hatebu", from: "2026-12-01", to: "2026-12-31" };
+  const first = html("article", { ...filter, limit: 1 });
+  expect(first).toContain(
+    'hx-get="/articles?offset=1&amp;via=hatebu&amp;from=2026-12-01&amp;to=2026-12-31"',
+  );
+  expect(first).toContain('class="seen-day"');
+  const next = html("article", { ...filter, limit: 1, offset: 1 });
+  expect(next).toContain("second");
   expect(next).not.toContain('class="seen-day"');
-  expect(next.match(/class="seen-section"/g)).toHaveLength(2);
   expect(next).not.toContain("more-rows");
+  expect(list("article", { limit: 2, offset: 1 }).items.map((i) => i.name)).toEqual([
+    "post",
+    "second",
+  ]);
+  expect(html("article", { offset: 9 })).not.toContain("条件に合うものがありません");
+  expect(html("article", { via: "qiita" })).toContain("条件に合うものがありません");
+});
+
+test("an article named by a cut-off address goes by its description", () => {
+  const { db, html } = setup();
+  db.exec(
+    "UPDATE items SET name = 'a.example.com/seco', description = 'What it says' WHERE name = 'second'",
+  );
+  expect(html("article")).toContain("What it says</a></h3>");
+  expect(html("article")).not.toContain("a.example.com/seco<");
 });
 
 test("a description gets its spaces, and a name without a link is plain text", () => {
-  const { list } = setup();
-  const filter: ItemFilter = { sections: ["ツール・サービス"], limit: 9, offset: 0 };
-  const html = renderItemsPage({ filter, list: list(filter), ...NO_PAGES });
-  expect(html).toContain("<b>tool</b>");
+  const html = setup().html("tool");
+  expect(html).toContain("<h3>Tool</h3>");
   expect(html).toContain("GitHub の道具");
 });

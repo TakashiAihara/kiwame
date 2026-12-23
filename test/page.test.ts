@@ -96,10 +96,10 @@ test("text and links from feeds cannot become markup or scripts", () => {
     vias: [bad],
   });
   const item = { document_id: documentId, name: bad, url: "javascript:alert(1)", description: bad };
-  db.query("INSERT INTO items (document_id, name, url, description) VALUES (?, ?, ?, ?)").run(
-    ...(Object.values(item) as [string, string, string, string]),
-  );
-  const itemsFilter = { sections: [], limit: 9, offset: 0 };
+  db.query(
+    "INSERT INTO items (kind, document_id, name, url, description) VALUES ('article', ?, ?, ?, ?)",
+  ).run(...(Object.values(item) as [string, string, string, string]));
+  const itemsFilter = { kind: "article", limit: 9, offset: 0 } as const;
   const pages = [
     renderTopic(getDocument(db, documentId)!.topics[0]!),
     topicsPage,

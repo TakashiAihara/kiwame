@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { createApi, type ApiEnv } from "../src/api.ts";
 import { openDb } from "../src/db.ts";
 import { upsertDigest } from "../src/ingest.ts";
-import { listItems, repoFacts } from "../src/item-list.ts";
+import { listItems, repoFacts, type SeenKind } from "../src/item-list.ts";
 import { openPageRequests, pagesByLink, requestStatuses } from "../src/page-requests.ts";
 import { digestInputSchema } from "../src/schema.ts";
 import { linkKey } from "../src/seen.ts";
@@ -31,8 +31,8 @@ function setup() {
     if (!parsed.success) throw parsed.error;
     return upsertDigest(db, parsed.data).documentId;
   };
-  const html = () => {
-    const filter = { sections: [], limit: 50, offset: 0 };
+  const html = (kind: SeenKind) => {
+    const filter = { kind, limit: 50, offset: 0 };
     return renderItemsPage({
       filter,
       list: listItems(db, filter),
@@ -73,14 +73,13 @@ test("a row shows the fields of its kind", () => {
       terms: [{ via, name: "word", about: "a", seen_in: [URL_A] }],
     },
   });
-  const rows = html().match(/<li class="seen">.*<\/li>/g) ?? [];
-  expect(rows).toHaveLength(3);
-  expect(rows[0]).toContain(`<a href="${URL_A}"`);
-  expect(rows[0]).not.toContain("promote");
-  expect(rows[1]).toContain('href="https://github.com/owner/name"');
-  expect(rows[1]).toContain("<span>Rust</span>");
-  expect(rows[1]).toContain("12,345");
-  expect(rows[2]).toContain("2026-12-21");
+  expect(html("article")).toContain(`href="${URL_A}"`);
+  expect(html("article")).toContain('<time title="公開日">2026-12-21</time>');
+  expect(html("repo")).toContain('href="https://github.com/owner/name"');
+  expect(html("repo")).toContain("<span>Rust</span>");
+  expect(html("repo")).toContain("12,345");
+  expect(html("term")).toContain(`<a href="${URL_A}"`);
+  expect(html("term")).not.toContain("ページにする");
 });
 
 test("links to the same thing share a key", () => {
@@ -97,7 +96,7 @@ test("links to the same thing share a key", () => {
 test("a page about an entry replaces its button, and shows what is known of the repository", () => {
   const { db, register, html } = setup();
   register("2026-12-21", { seen: { repos: [repo("o/n", { language: "Go", stars: 10 })] } });
-  expect(html()).toContain("ページにする");
+  expect(html("repo")).toContain("ページにする");
 
   const source = { via: ["x"], title: "s", url: "https://github.com/O/n#readme" } as const;
   const id = register("2026-12-22", {
@@ -105,8 +104,8 @@ test("a page about an entry replaces its button, and shows what is known of the 
     seen: { repos: [repo("o/n", { language: "Go", stars: 20 })] },
   });
   const topic = getDocument(db, id)!.topics[0]!;
-  expect(html()).toContain(`href="/#topic-${topic.id}"`);
-  expect(html()).not.toContain("ページにする");
+  expect(html("repo")).toContain(`href="/#topic-${topic.id}"`);
+  expect(html("repo")).not.toContain("ページにする");
 
   const facts = repoFacts(db, source.url);
   expect(facts).toMatchObject({ language: "Go", stars: 20 });
