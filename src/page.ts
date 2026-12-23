@@ -21,8 +21,15 @@ const lines = z.tuple([line], line);
 
 // The one part that is free markdown, for the code and tables a sentence cannot
 // show. Headings stay out: the frame has its title, and with them it would grow
-// into a document of its own.
-const markdown = text(4000).refine((s) => !hasHeading(s), "must not contain headings");
+// into a document of its own. The limit is about two screens, kept as sent.
+const detail = z
+  .string()
+  .max(4000)
+  .regex(/\S/, "must not be blank")
+  .refine(
+    (s) => !hasHeading(s),
+    "must not contain headings (text right above a line of --- or === is one too)",
+  );
 
 const question = z.strictObject({
   question: line,
@@ -84,7 +91,7 @@ const base = {
   summary: z.tuple([line, line], line),
   why: lines,
   next: lines,
-  detail: markdown.optional(),
+  detail: detail.optional(),
   tasks: lines,
   questions: z.tuple([question], question),
   sources: z.tuple([source], source),

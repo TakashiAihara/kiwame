@@ -1,5 +1,6 @@
-import { marked, Renderer, type Tokens } from "marked";
+import { marked, Renderer, type Token, type Tokens } from "marked";
 import { escapeHtml, safeHref } from "./html.ts";
+import { spaceWords } from "./spacing.ts";
 
 marked.setOptions({ gfm: true, breaks: false });
 
@@ -10,19 +11,37 @@ class SafeRenderer extends Renderer {
     return escapeHtml(text);
   }
 
-  override link(token: Tokens.Link): string {
-    return safeHref(token.href) !== null
-      ? super.link(token)
-      : this.parser.parseInline(token.tokens);
+  override link({ href, title, tokens }: Tokens.Link): string {
+    const text = this.parser.parseInline(tokens);
+    const url = safeHref(href);
+    if (url === null) return text;
+
+    const tip = title ? ` title="${escapeHtml(title)}"` : "";
+    return `<a href="${escapeHtml(url)}"${tip} target="_blank" rel="noopener noreferrer">${text}</a>`;
   }
 
-  override image(token: Tokens.Image): string {
-    return safeHref(token.href) !== null ? super.image(token) : escapeHtml(token.text);
+  // As a link: showing it would tell its host what is being read.
+  override image({ href, text }: Tokens.Image): string {
+    const url = safeHref(href);
+    const label = escapeHtml(text || href);
+    return url === null
+      ? label
+      : `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
   }
 }
 
+// Words get their spaces here, not when stored: only the parsed text says what
+// is prose and what is code.
+function spaceProse(token: Token): void {
+  if (token.type === "text") token.text = spaceWords(token.text);
+}
+
 export function renderMarkdown(md: string): string {
-  return marked.parse(md, { async: false, renderer: new SafeRenderer() }) as string;
+  return marked.parse(md, {
+    async: false,
+    renderer: new SafeRenderer(),
+    walkTokens: spaceProse,
+  }) as string;
 }
 
 // Flattens markdown to plain text for one-line summaries: links keep their
@@ -43,7 +62,11 @@ export function mdToText(md: string): string {
 }
 
 export function hasHeading(md: string): boolean {
-  return marked.lexer(md).some((token) => token.type === "heading");
+  let found = false;
+  marked.walkTokens(marked.lexer(md), (token) => {
+    found ||= token.type === "heading";
+  });
+  return found;
 }
 
 export type MdSection = { title: string; body: string };

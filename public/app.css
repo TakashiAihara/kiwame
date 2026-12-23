@@ -600,7 +600,7 @@ kbd {
   list-style: none;
 }
 .lines li,
-.md li {
+.md {
   overflow-wrap: anywhere;
 }
 .lines li,
@@ -616,8 +616,12 @@ kbd {
 .md li ul,
 .md li ol {
   margin-top: 2px;
+  padding-left: 1.4em;
   color: var(--muted);
   font-size: 14px;
+}
+.md li ul {
+  list-style: disc;
 }
 .md li li {
   margin-bottom: 2px;
@@ -653,6 +657,8 @@ kbd {
 .md td {
   padding: 6px 10px;
   border: 1px solid var(--border);
+}
+.md th:not([align]) {
   text-align: left;
 }
 .md img {
