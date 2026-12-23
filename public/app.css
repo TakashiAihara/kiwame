@@ -908,6 +908,16 @@ a.source:hover {
     margin: 0;
   }
 
+  .toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .toolbar > *,
+  .chips {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+
   /* One pane at a time: the list, or the topic picked from it. */
   .doc-head {
     padding: 8px 12px;

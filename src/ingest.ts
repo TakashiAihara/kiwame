@@ -89,6 +89,11 @@ export function upsertDigest(db: Database, input: DigestInput): UpsertResult {
     created = true;
   }
 
+  db.query("UPDATE documents SET fetched = ? WHERE id = ?").run(
+    input.fetched ? JSON.stringify(input.fetched) : null,
+    documentId,
+  );
+
   const result = db.transaction(() => {
     const existingTopics = new Map<string, number>(
       db

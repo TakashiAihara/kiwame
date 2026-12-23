@@ -15,7 +15,7 @@ const question = z.strictObject({
   question: line,
   answer: z.string().trim().min(1).max(200).transform(spaceWords).optional(),
 });
-const slug = z
+export const slug = z
   .string()
   .max(30)
   .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "must be lowercase words joined by hyphens");

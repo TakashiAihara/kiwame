@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { pageSchema } from "./page.ts";
+import { pageSchema, slug } from "./page.ts";
 import { spaceWords } from "./spacing.ts";
 
 export const KIND_VALUES = ["post", "article", "repo", "tool", "other"] as const;
@@ -106,11 +106,22 @@ export const digestInputSchema = z.object({
   generated_at: z.string().optional(),
   source: sourceSchema.optional(),
   outline_doc_id: z.string().optional(),
+  // How many entries each place gave in this period, 0 included. A place that
+  // failed is left out, so that coverage shows it as not done.
+  fetched: z.array(z.strictObject({ via: slug, count: z.int().min(0) })).optional(),
   topics: z.array(topicInputSchema).default([]),
   items: z.array(itemInputSchema).default([]),
 });
 export type DigestInput = z.infer<typeof digestInputSchema>;
 export type MarkdownDigestInput = Omit<DigestInput, "topics"> & { topics: MarkdownTopicInput[] };
+
+export const coverageRangeSchema = z
+  .object({ from: z.iso.date(), to: z.iso.date() })
+  .refine((r) => r.from <= r.to, "from must not be after to")
+  .refine(
+    (r) => Date.parse(r.to) - Date.parse(r.from) <= 366 * 24 * 60 * 60 * 1000,
+    "at most 366 days",
+  );
 
 export const triagePatchSchema = z.object({
   interest: z.number().int().min(1).max(5).nullable().optional(),

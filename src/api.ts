@@ -6,10 +6,12 @@ import {
   triagePatchSchema,
   tagsPutSchema,
   settingsPutSchema,
+  coverageRangeSchema,
   suggestionFilterSchema,
   questionInputSchema,
   suggestionResultSchema,
 } from "./schema.ts";
+import { coverage } from "./coverage.ts";
 import { upsertDigest } from "./ingest.ts";
 import {
   listDocuments,
@@ -213,6 +215,14 @@ export function createApi(): Hono<ApiEnv> {
     const suggestions = topicSuggestions(db, topicId) ?? [];
     if (wantsHtml(c)) return c.html(renderSuggestions(topicId, "question", suggestions));
     return c.json({ suggestions }, 201);
+  });
+
+  api.get("/coverage", (c) => {
+    const parsed = coverageRangeSchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      return c.json({ error: "invalid range", issues: parsed.error.issues }, 400);
+    }
+    return c.json({ coverage: coverage(dbOf(c), parsed.data.from, parsed.data.to) });
   });
 
   api.get("/suggestions", (c) => {

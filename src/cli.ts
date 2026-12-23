@@ -195,6 +195,21 @@ program
   });
 
 program
+  .command("coverage")
+  .description("Show which places were researched on which days")
+  .requiredOption("--from <date>", "first day (YYYY-MM-DD)")
+  .requiredOption("--to <date>", "last day (YYYY-MM-DD)")
+  .option("--missing", "only the days and places not done yet")
+  .action(async (o: { from: string; to: string; missing?: boolean }, cmd: Command) => {
+    const params = new URLSearchParams({ from: o.from, to: o.to });
+    const result = await apiFetch<{ coverage: { done: boolean }[] }>(
+      opts(cmd),
+      `/coverage?${params}`,
+    );
+    printJson(o.missing ? result.coverage.filter((row) => !row.done) : result.coverage);
+  });
+
+program
   .command("result")
   .description("Write back an answer or a new status for one suggestion")
   .argument("<id>", "suggestion id")

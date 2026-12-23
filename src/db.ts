@@ -101,6 +101,13 @@ CREATE TABLE IF NOT EXISTS ingest_runs (
 `,
 ];
 
+function addColumn(db: Database, table: string, definition: string): void {
+  const columns = db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all();
+  if (!columns.some((c) => c.name === definition.split(" ")[0])) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${definition}`);
+  }
+}
+
 export function openDb(path: string): Database {
   if (path !== ":memory:") {
     mkdirSync(dirname(path), { recursive: true });
@@ -111,10 +118,8 @@ export function openDb(path: string): Database {
   for (const sql of MIGRATIONS) {
     db.exec(sql);
   }
-  const columns = db.query<{ name: string }, []>("PRAGMA table_info(topics)").all();
-  if (!columns.some((c) => c.name === "page")) {
-    db.exec("ALTER TABLE topics ADD COLUMN page TEXT");
-  }
+  addColumn(db, "topics", "page TEXT");
+  addColumn(db, "documents", "fetched TEXT");
   return db;
 }
 

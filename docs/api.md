@@ -57,6 +57,7 @@ status: `candidate` = 出ただけ / `dispatched` = ユーザーが「やる」�
 | `kiwame export digest --id <id>`                           | ダイジェスト内容の export                                                                |
 | `kiwame export digests --since <date>`                     | ダイジェスト内容の一括 export                                                            |
 | `kiwame settings get` / `kiwame settings set <key> <json>` | ユーザー設定の読み書き                                                                   |
+| `kiwame coverage --from <日> --to <日> [--missing]`        | どの日のどの出典を調べたか。`--missing` でまだの分だけ                                   |
 | `kiwame suggestions --unanswered`                          | 回答待ちの質問を、話題の本文と出典つきで出す                                             |
 | `kiwame result <id> --answer <text>`                       | 回答を書き戻す                                                                           |
 | `kiwame import-outline`                                    | 一度きりの移行ツール (docs/migration.md)。通常運用では使わない                           |
