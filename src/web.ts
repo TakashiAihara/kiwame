@@ -278,8 +278,7 @@ const REASON = new Set(["記載した理由", "自分との関係"]);
 const ACTION = new Set(["対応方針", "試し方", "自分の環境での入れ方"]);
 
 function renderPart(section: MdSection, cls = ""): string {
-  const title = section.title ? `<h3>${escapeHtml(section.title)}</h3>` : "";
-  return `<section class="part ${cls}">${title}<div class="md">${renderMarkdown(section.body)}</div></section>`;
+  return `<section class="part ${cls}"><h3>${escapeHtml(section.title)}</h3><div class="md">${renderMarkdown(section.body)}</div></section>`;
 }
 
 function renderRow(t: TopicView): string {
@@ -310,7 +309,7 @@ export function renderTopic(t: TopicView): string {
     <h2>${escapeHtml(t.heading)}</h2>
     <div class="topic-grid">
       <div class="topic-main">
-        ${lead.length ? lead.map((s) => renderPart({ ...s, title: "" }, "lead")).join("") : t.summary ? `<p class="part lead">${escapeHtml(t.summary)}</p>` : ""}
+        ${lead.length ? lead.map((s) => renderPart({ ...s, title: s.title || "概要" }, "lead")).join("") : t.summary ? `<section class="part lead"><h3>概要</h3><p>${escapeHtml(t.summary)}</p></section>` : ""}
         ${rest.map((s) => renderPart(s)).join("")}
         ${detail.map((s) => `<details class="part more"><summary>くわしく</summary><div class="md">${renderMarkdown(s.body)}</div></details>`).join("")}
       </div>
