@@ -52,6 +52,7 @@
 - `model` はページを書いたモデルの名前
 - `sources[].via` は見つけた場所 (出典)。`hatebu` / `x` / `qiita` / `zenn` / `google-news` / `discover` / `github-trending`。増やすときは `src/via.ts` に表示名を足す。同じ記事が複数の場所に出たら全部書く
 - `sources[].published_on` は記事の公開日 (YYYY-MM-DD)。話題の公開日は、その中で一番古い日
+- `items` は話題にしなかったものも含めた「見かけたもの」。`section` は `ツール・サービス` / `用語` / `GitHub repo` / `記事` / `拾わなかったもの` のどれか、`description` は何をするものかをひとことで、`via` は見つけた場所。`/items` の画面に日付ごと・種類ごとに並ぶ
 - `fetched` (topics と同じ階層) は、その期間に出典ごとに何件取れたか `[{ "via": "x", "count": 42 }]`。取れて 0 件だった出典は 0 と書き、取得に失敗した出典は書かない。`kiwame coverage` が、書かれていない日と出典を「まだ」と出す
 - `scores` は各 0〜20 の整数で、5 つの合計が総合 (100 点満点)。`urgency` 緊急度 (放っておくといつ困るか) / `importance` 重要度 (影響や効果の大きさ) / `relevance` 関連度 (読者が使っている物に当たるか) / `learning` 学び (長く使える知識か) / `improvement` 改善 (作業の進め方が良くなるか)。総合は送らない。kiwame が足し、一覧の既定の並びに使う
 - `tasks` と `questions` は suggestions に写し、選んだか・答えたかの状態をそこで持つ。`answer` を省いた質問は「回答待ち」になる

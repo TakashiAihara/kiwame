@@ -92,9 +92,11 @@ export type TopicInput = z.infer<typeof topicInputSchema>;
 export const itemInputSchema = z.object({
   name: z.string().min(1),
   url: z.string().optional(),
-  description: z.string().nullable().optional(),
+  description: z.string().transform(spaceWords).nullable().optional(),
   kind: kindSchema.optional(),
   section: z.string().optional(),
+  // Where it was found; without it the feed of the digest tells.
+  via: z.tuple([slug], slug).optional(),
 });
 export type ItemInput = z.infer<typeof itemInputSchema>;
 

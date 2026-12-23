@@ -1,3 +1,6 @@
+import bookOpenSvg from "lucide-static/icons/book-open.svg" with { type: "text" };
+import gitForkSvg from "lucide-static/icons/git-fork.svg" with { type: "text" };
+import wrenchSvg from "lucide-static/icons/wrench.svg" with { type: "text" };
 import arrowDownWideNarrowSvg from "lucide-static/icons/arrow-down-wide-narrow.svg" with { type: "text" };
 import radarSvg from "lucide-static/icons/radar.svg" with { type: "text" };
 import arrowLeftSvg from "lucide-static/icons/arrow-left.svg" with { type: "text" };
@@ -37,6 +40,9 @@ import userSvg from "lucide-static/icons/user.svg" with { type: "text" };
 import xSvg from "lucide-static/icons/x.svg" with { type: "text" };
 
 const ICONS = {
+  "book-open": bookOpenSvg,
+  "git-fork": gitForkSvg,
+  wrench: wrenchSvg,
   "calendar-days": calendarDaysSvg,
   inbox: inboxSvg,
   "arrow-down-wide-narrow": arrowDownWideNarrowSvg,

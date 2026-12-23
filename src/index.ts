@@ -5,8 +5,15 @@ import { loadConfig, type Config } from "./config.ts";
 import { openDb } from "./db.ts";
 import { createApi, type ApiEnv } from "./api.ts";
 import { getTopics, search } from "./store.ts";
+import { listItems, type ItemFilter } from "./item-list.ts";
 import { isTopicSort, listTopics, listVias, type TopicFilter } from "./topic-list.ts";
-import { renderSearchPage, renderTopic, renderTopicsPage, HEAD_COMMON } from "./web.ts";
+import {
+  renderItemsPage,
+  renderSearchPage,
+  renderTopic,
+  renderTopicsPage,
+  HEAD_COMMON,
+} from "./web.ts";
 import { escapeHtml } from "./html.ts";
 import { favicon } from "./favicon.ts";
 import htmxJsPath from "../public/htmx.min.js" with { type: "file" };
@@ -102,27 +109,44 @@ app.get("/favicon/:host", (c) => favicon(c.req.param("host")));
 app.route("/api/v1", createApi());
 
 const TOPICS_PER_PAGE = 100;
+const ITEMS_PER_PAGE = 200;
 const SORT_COOKIE = "kiwame_sort";
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+// What both lists take from the address.
+function rangeOf(c: Context<ApiEnv>) {
+  const date = (name: string) => c.req.queries(name)?.find((v) => DATE.test(v));
+  return {
+    via: c.req.query("via") || undefined,
+    from: date("from"),
+    to: date("to"),
+    offset: Math.max(Math.trunc(Number(c.req.query("offset"))) || 0, 0),
+  };
+}
 
 app.get("/", (c) => {
   const asked = c.req.query("sort");
   if (isTopicSort(asked)) {
     setCookie(c, SORT_COOKIE, asked, { path: "/", sameSite: "Lax", maxAge: 60 * 60 * 24 * 365 });
   }
-  const date = (name: string) => c.req.queries(name)?.find((v) => DATE.test(v));
   const filter: TopicFilter = {
-    via: c.req.query("via") || undefined,
-    from: date("from"),
-    to: date("to"),
+    ...rangeOf(c),
     categories: c.req.queries("category") ?? [],
     // The form sends a hidden 0 before the checkbox's 1, so the last one counts.
     unread: (c.req.queries("unread")?.at(-1) ?? "1") === "1",
     sort: [asked, getCookie(c, SORT_COOKIE)].find(isTopicSort) ?? "total",
     limit: TOPICS_PER_PAGE,
-    offset: Math.max(Math.trunc(Number(c.req.query("offset"))) || 0, 0),
   };
   return c.html(renderTopicsPage({ filter, list: listTopics(db, filter), vias: listVias(db) }));
+});
+
+app.get("/items", (c) => {
+  const filter: ItemFilter = {
+    ...rangeOf(c),
+    sections: c.req.queries("section") ?? [],
+    limit: ITEMS_PER_PAGE,
+  };
+  return c.html(renderItemsPage({ filter, list: listItems(db, filter), vias: listVias(db) }));
 });
 
 // Addresses from when topics were grouped by digest; the browser keeps #topic-<id>.

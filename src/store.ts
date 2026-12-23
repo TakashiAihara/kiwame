@@ -93,10 +93,11 @@ export type DocumentListItem = DocumentRow & {
 
 // The Outline import registered months of topics in one day; for those the
 // digest's own date says when they came in.
-export const REGISTERED_ON = `CASE
+export const registeredOn = (createdAt: string): string => `CASE
   WHEN d.source = 'outline-import' AND d.period_end IS NOT NULL THEN d.period_end
-  ELSE date(t.created_at, '+9 hours')
+  ELSE date(${createdAt}, '+9 hours')
 END`;
+export const REGISTERED_ON = registeredOn("t.created_at");
 
 export type TopicFull = TopicRow & {
   feed: string;

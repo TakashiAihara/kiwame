@@ -4,6 +4,7 @@ import faviconSvg from "../public/favicon.svg" with { type: "text" };
 import { icon, ICON_SPRITE, type IconName } from "./icons.ts";
 import { NEXT_LABEL, publishedOn, totalScore, type Page } from "./page.ts";
 import { TOPIC_SORTS, type TopicFilter, type TopicList, type TopicSort } from "./topic-list.ts";
+import type { ItemFilter, ItemList, SeenItem } from "./item-list.ts";
 import { FEED_VIA, viaLabel, viaSite } from "./via.ts";
 import { renderRadar } from "./radar.ts";
 import type { DocumentDetail, SearchHit, SuggestionRow, TopicDetail } from "./store.ts";
@@ -22,10 +23,14 @@ export const HEAD_COMMON = `<link rel="icon" href="data:image/svg+xml,${encodeUR
 
 const HEADER_SEARCH = `<input type="search" name="q" placeholder="話題・項目を検索" aria-label="検索">`;
 
+function navLink(href: string, name: IconName, label: string, current: string): string {
+  return `<a href="${href}" title="${label}"${href === current ? ' aria-current="page"' : ""}>${icon(name)}<span>${label}</span></a>`;
+}
+
 function layout(
   title: string,
   body: string,
-  { searchInput = HEADER_SEARCH, bodyClass = "" } = {},
+  { searchInput = HEADER_SEARCH, bodyClass = "", current = "" } = {},
 ): string {
   return `<!doctype html>
 <html lang="ja">
@@ -42,6 +47,10 @@ ${HEAD_COMMON}
 ${ICON_SPRITE}
 <header class="site-header">
   <a class="brand" href="/">kiwame</a>
+  <nav class="site-nav" aria-label="画面">
+    ${navLink("/", "inbox", "話題", current)}
+    ${navLink("/items", "eye", "見かけたもの", current)}
+  </nav>
   <form class="header-search" action="/search" method="get" role="search">
     ${searchInput}
   </form>
@@ -384,12 +393,28 @@ export function renderTopic(t: TopicView): string {
 </article>`;
 }
 
+function renderOption(value: string, label: string, selected: boolean): string {
+  return `<option value="${escapeHtml(value)}"${selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
+}
+
+function renderViaSelect(vias: string[], selected: string | undefined): string {
+  return `<label class="sort" title="出典で絞る">${icon("funnel")}<select id="via" name="via" aria-label="出典で絞る">${renderOption("", "すべての出典", !selected)}${vias.map((v) => renderOption(v, viaLabel(v), v === selected)).join("")}</select></label>`;
+}
+
+function renderDateRange({
+  from,
+  to,
+}: {
+  from?: string | undefined;
+  to?: string | undefined;
+}): string {
+  return `<span class="sort" title="登録日で絞る">${icon("calendar-days")}<input type="date" id="from" name="from" aria-label="登録日の始まり" value="${escapeHtml(from ?? "")}">–<input type="date" id="to" name="to" aria-label="登録日の終わり" value="${escapeHtml(to ?? "")}"></span>`;
+}
+
 // The whole view is one form: a change reloads this page and swaps the list
 // and the toolbar out of it, so the address always holds the current filter.
 function renderTopicToolbar(view: TopicsView): string {
   const { list, filter, vias } = view;
-  const option = (value: string, label: string, selected: boolean) =>
-    `<option value="${escapeHtml(value)}"${selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
   const chips = list.categories.map(
     ({ category, count }, i) =>
       `<label class="chip check"><input type="checkbox" id="category-${i}" name="category" value="${escapeHtml(category)}" aria-label="${escapeHtml(category || "区分なし")}"${filter.categories.includes(category) ? " checked" : ""}>${categoryIcon(category)}${count}</label>`,
@@ -402,12 +427,12 @@ function renderTopicToolbar(view: TopicsView): string {
     <label class="chip check" title="未読だけ"><input type="checkbox" id="unread-only" name="unread" value="1" aria-label="未読だけ"${filter.unread ? " checked" : ""}>${icon("mail")}</label>
     ${chips.join("\n")}
   </span>
-  <label class="sort" title="出典で絞る">${icon("funnel")}<select id="via" name="via" aria-label="出典で絞る">${option("", "すべての出典", !filter.via)}${vias.map((v) => option(v, viaLabel(v), v === filter.via)).join("")}</select></label>
-  <span class="sort" title="登録日で絞る">${icon("calendar-days")}<input type="date" id="from" name="from" aria-label="登録日の始まり" value="${escapeHtml(filter.from ?? "")}">–<input type="date" id="to" name="to" aria-label="登録日の終わり" value="${escapeHtml(filter.to ?? "")}"></span>
+  ${renderViaSelect(vias, filter.via)}
+  ${renderDateRange(filter)}
   <label class="sort" title="並べ替え">${icon("arrow-down-wide-narrow")}<select id="sort" name="sort" aria-label="並べ替え">${Object.entries(
     TOPIC_SORTS,
   )
-    .map(([value, label]) => option(value, label, value === filter.sort))
+    .map(([value, label]) => renderOption(value, label, value === filter.sort))
     .join("")}</select></label>
   <details class="keys"><summary class="icon-btn" aria-label="キー操作" title="キー操作">${icon("keyboard")}</summary>
     <ul>
@@ -456,7 +481,81 @@ export function renderTopicsPage(view: TopicsView): string {
   </nav>
   <div class="reader" id="reader"></div>
 </div>`;
-  return layout("話題", body, { bodyClass: "app" });
+  return layout("話題", body, { bodyClass: "app", current: "/" });
+}
+
+// ---- seen items ----
+
+export type ItemsView = { filter: ItemFilter; list: ItemList; vias: string[] };
+
+const SECTION_ICON: Record<string, IconName> = {
+  "ツール・サービス": "wrench",
+  用語: "book-open",
+  "GitHub repo": "git-fork",
+  記事: "newspaper",
+  拾わなかったもの: "x",
+};
+
+const sectionIcon = (section: string): string => icon(SECTION_ICON[section] ?? "info");
+
+function renderItem(item: SeenItem): string {
+  const url = safeHref(item.url);
+  const name = url
+    ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${siteIcon(hostOf(url))}${escapeHtml(item.name)}</a>`
+    : `<b>${escapeHtml(item.name)}</b>`;
+  return `<li class="seen"><span class="seen-name">${name}</span><span>${escapeHtml(item.description ?? "")}</span><span class="seen-via">${item.vias.map(viaBadge).join("")}</span></li>`;
+}
+
+// Runs of the same day and section share a heading; a page that starts in the
+// middle of a run goes on without repeating it.
+function renderItemRows({ list, filter }: ItemsView): string {
+  const html: string[] = [];
+  let { previous } = list;
+  let rows: string[] = [];
+  const flush = () => {
+    if (rows.length) html.push(`<ul class="seen-list">${rows.join("\n")}</ul>`);
+    rows = [];
+  };
+  for (const item of list.items) {
+    const newDay = item.day !== previous?.day;
+    if (newDay || item.section !== previous?.section) {
+      flush();
+      if (newDay) html.push(`<h2 class="seen-day"><time>${item.day}</time></h2>`);
+      html.push(
+        `<h3 class="seen-section">${sectionIcon(item.section)}${escapeHtml(item.section)}</h3>`,
+      );
+    }
+    rows.push(renderItem(item));
+    previous = item;
+  }
+  flush();
+  if (list.hasMore) {
+    const query = new URLSearchParams({ offset: String(filter.offset + filter.limit) });
+    if (filter.via) query.set("via", filter.via);
+    if (filter.from) query.set("from", filter.from);
+    if (filter.to) query.set("to", filter.to);
+    for (const section of filter.sections) query.append("section", section);
+    html.push(
+      `<div class="more-rows" hx-get="/items?${escapeHtml(query.toString())}" hx-trigger="intersect once" hx-select="#item-rows > *" hx-swap="outerHTML"></div>`,
+    );
+  }
+  return html.join("\n") || `<p class="empty">条件に合うものがありません</p>`;
+}
+
+export function renderItemsPage(view: ItemsView): string {
+  const { list, filter, vias } = view;
+  const chips = list.sections.map(
+    ({ section, count }, i) =>
+      `<label class="chip check" title="${escapeHtml(section)}"><input type="checkbox" id="section-${i}" name="section" value="${escapeHtml(section)}" aria-label="${escapeHtml(section)}"${filter.sections.includes(section) ? " checked" : ""}>${sectionIcon(section)}${count}</label>`,
+  );
+  const body = `<h1 class="sr-only">見かけたもの</h1>
+<form class="toolbar" id="item-toolbar" action="/items" hx-get="/items" hx-trigger="change" hx-target="#item-rows" hx-select="#item-rows" hx-swap="outerHTML" hx-select-oob="#item-toolbar" hx-push-url="true">
+  <span class="chips">${chips.join("\n")}</span>
+  ${renderViaSelect(vias, filter.via)}
+  ${renderDateRange(filter)}
+</form>
+<div id="item-rows">${renderItemRows(view)}</div>`;
+  return layout("見かけたもの", body, { current: "/items" });
 }
 
 // ---- search ----

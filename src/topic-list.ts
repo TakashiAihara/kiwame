@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { SCORE_LABEL, URGENT_FROM, type Scores } from "./page.ts";
 import { getTopics, REGISTERED_ON, UNTRIAGED_COND, type TopicFull } from "./store.ts";
-import { FEED_VIA } from "./via.ts";
+import { FEED_VIA, feedsOf } from "./via.ts";
 
 export const TOPIC_SORTS = {
   total: "総合",
@@ -34,7 +34,7 @@ const ORDER: Record<TopicSort, string> = {
 const PAGE_VIAS = `SELECT v.value FROM json_each(t.page, '$.sources') s
   JOIN json_each(s.value, '$.via') v`;
 
-// Every via that has a topic, for the filter's choices.
+// Every via that has a topic or an item, for the filter's choices.
 export function listVias(db: Database): string[] {
   const feeds = db
     .query<{ feed: string }, []>("SELECT DISTINCT feed FROM documents")
@@ -42,7 +42,8 @@ export function listVias(db: Database): string[] {
     .flatMap((r) => FEED_VIA[r.feed] ?? []);
   const vias = db
     .query<{ value: string }, []>(
-      `SELECT DISTINCT v.value FROM topics t, json_each(t.page, '$.sources') s, json_each(s.value, '$.via') v`,
+      `SELECT DISTINCT v.value FROM topics t, json_each(t.page, '$.sources') s, json_each(s.value, '$.via') v
+       UNION SELECT v.value FROM items i, json_each(i.via) v`,
     )
     .all()
     .map((r) => r.value);
@@ -76,7 +77,7 @@ export function listTopics(db: Database, filter: TopicFilter): TopicList {
   const scope: string[] = ["1"];
   const scopeParams: string[] = [];
   if (filter.via) {
-    const feeds = Object.keys(FEED_VIA).filter((feed) => FEED_VIA[feed] === filter.via);
+    const feeds = feedsOf(filter.via);
     scope.push(`(
       EXISTS (${PAGE_VIAS} WHERE v.value = ?)
       OR (t.page IS NULL AND d.feed IN (${feeds.map(() => "?").join(",")}))

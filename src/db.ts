@@ -120,6 +120,7 @@ export function openDb(path: string): Database {
   }
   addColumn(db, "topics", "page TEXT");
   addColumn(db, "documents", "fetched TEXT");
+  addColumn(db, "items", "via TEXT");
   return db;
 }
 

@@ -980,3 +980,77 @@ a.source:hover {
     margin-left: auto;
   }
 }
+
+/* ---- seen items ---- */
+.site-nav {
+  display: flex;
+  gap: 4px;
+}
+.site-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.site-nav a[aria-current] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+#item-toolbar {
+  padding-top: 12px;
+}
+.seen-day {
+  margin: 28px 0 4px;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.seen-section {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 18px 0 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.seen-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.seen {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 130px;
+  gap: 2px 20px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.seen-via {
+  color: var(--muted);
+  font-size: 12px;
+}
+@media (max-width: 720px) {
+  .site-nav a {
+    min-width: 40px;
+    justify-content: center;
+    padding: 4px 8px;
+  }
+  .site-nav span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .seen {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

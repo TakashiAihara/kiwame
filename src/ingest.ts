@@ -195,8 +195,8 @@ export function upsertDigest(db: Database, input: DigestInput): UpsertResult {
 
     db.query("DELETE FROM items WHERE document_id = ?").run(documentId);
     const insertItem = db.query(
-      `INSERT INTO items (document_id, name, url, description, kind, section, position)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO items (document_id, name, url, description, kind, section, via, position)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     input.items.forEach((item: ItemInput, position: number) => {
       insertItem.run(
@@ -206,6 +206,7 @@ export function upsertDigest(db: Database, input: DigestInput): UpsertResult {
         item.description ?? null,
         item.kind ?? null,
         item.section ?? null,
+        item.via ? JSON.stringify(item.via) : null,
         position,
       );
     });
