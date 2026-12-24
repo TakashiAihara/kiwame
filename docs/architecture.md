@@ -11,6 +11,7 @@ flowchart LR
     end
     PUB["publish pipeline<br/>(skill / publish.py /<br/>google-foryou-digest)"] --> CLI
     IMP["import-outline<br/>(一度きりの移行ツール)"] --> API
+    W["worker<br/>(d1 の定期処理。質問への回答とページの作成)"] --> API
     OA["Outline API<br/>(過去分の移行のみ)"] -.-> IMP
 
     skill["feed-extract skill<br/>(d1 で実行)"] -.->|"仕訳データの読み出し<br/>(export API)"| API
@@ -59,4 +60,4 @@ flowchart LR
 ## 境界
 
 - kiwame が扱うのは抽出済みダイジェストで、未加工の投稿や記事本文ではない。skill が既に成人向けの語で除外し、記事も要約済みのものだけが登録される
-- Phase 3 で深掘り session が記事を取りに行く形になると、第三者の文章を読む処理がアプリの外に出る。skill の「専用 CT に移す」判断と同じ論点なので、そのときに合わせて考える
+- 記事の本文を読むのは、アプリの外の定期処理 (`docs/worker.md`) だけ。本文は保存せず、AI が書いた答えとページだけを登録する

@@ -51,7 +51,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 const args = process.argv.slice(2);
 appendFileSync(import.meta.dir + "/fetches.jsonl", JSON.stringify({ args, env: process.env }) + "\\n");
 const pages = JSON.parse(readFileSync(import.meta.dir + "/pages.json", "utf8"));
-const page = pages[args.join(" ")] ?? { exit: 1, stderr: "page-text: curl failed (exit 6): could not resolve host" };
+const page = pages[args.join(" ")] ?? { exit: 1, stderr: "page-text: curl failed (exit 7): connection refused" };
 if (page.stderr) console.error(page.stderr);
 if (page.text) console.log(page.text);
 process.exitCode = page.exit ?? 0;
@@ -229,6 +229,8 @@ test("an unusable reply is asked for once more", async () => {
   const replies = ['{"answer": " "}', '{"answer": "second"}'];
   expect((await work([{ match: "MY-QUESTION", replies }])).exit).toBe(0);
   expect((await stored("MY-QUESTION")).answer).toBe("second");
+  expect(calls()[1]?.prompt).toContain('{"answer": " "}');
+  expect(calls()[1]?.prompt).toContain("answer が空です");
 });
 
 test("a question that cannot be answered stays waiting, fails the run and holds up no other", async () => {
@@ -293,6 +295,12 @@ test("a page that was asked for is written with the place and day it was found",
 
   const [topic] = await topics();
   expect(topic).toMatchObject({ heading: "WRITTEN", feed: "requested" });
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(new Date());
+  const { documents } = await request("/export/digests");
+  expect(documents.find((d: any) => d.feed === "requested")).toMatchObject({
+    period_start: today,
+    period_end: today,
+  });
   expect(topic.page).toMatchObject({
     model: "some-model",
     sources: [{ via: ["zenn", "x"], title: "TITLE", url: POST, published_on: "2026-12-20" }],
@@ -346,32 +354,26 @@ test("a page still turned down at the third try stays open and fails the run", a
   expect(await open()).toEqual([POST]);
 });
 
-test("a page drawn by scripts is read by rendering it", async () => {
-  await requestPage(POST);
-  const run = await work([{ match: POST, replies: [written()] }], {
+test("what cannot be read is declined without asking the model or running its scripts", async () => {
+  const pages: Record<string, Fetched> = {
     [POST]: NOT_ESTABLISHED,
-    [`${POST} --render`]: { text: "RENDERED-TEXT" },
-  });
+    "https://nowhere.example.com/": { exit: 1, stderr: "page-text: curl failed (exit 6): no host" },
+  };
+  for (const status of [401, 403, 404, 410, 451]) {
+    pages[`https://gone.example.com/${status}`] = httpError(status);
+  }
+  for (const url of Object.keys(pages)) {
+    await requestPage(url);
+  }
+  // Declined ones count towards the six of a run, so the seven take two.
+  expect((await work([], pages)).exit).toBe(0);
+  const run = await work([], pages);
   expect(run.exit).toBe(0);
-  expect(calls()[0]?.prompt).toContain("RENDERED-TEXT");
-  expect(await topics()).toHaveLength(1);
-});
-
-test("what cannot be read is declined without asking the model", async () => {
-  const gone = "https://gone.example.com/post";
-  await requestPage(POST);
-  await requestPage(gone);
-  const run = await work([], {
-    [POST]: NOT_ESTABLISHED,
-    [`${POST} --render`]: NOT_ESTABLISHED,
-    [gone]: httpError(404),
-    [`${gone} --render`]: { text: "a not-found page that must not be used" },
-  });
-  expect(run.exit).toBe(0);
+  expect(run.output).toContain("declined TITLE");
   expect(await open()).toEqual([]);
   expect(await topics()).toEqual([]);
   expect(calls()).toEqual([]);
-  expect(run.output).toContain(gone);
+  expect(fetches().map((f) => f.args)).not.toContainEqual(expect.arrayContaining(["--render"]));
 });
 
 test("a passing failure to fetch leaves the request open and fails the run", async () => {
@@ -379,20 +381,6 @@ test("a passing failure to fetch leaves the request open and fails the run", asy
   const run = await work([], { [POST]: httpError(503) });
   expect(run.exit).toBe(1);
   expect(await open()).toEqual([POST]);
-  expect(calls()).toEqual([]);
-});
-
-test("a post on X is not rendered, since that shows only its login page", async () => {
-  const pages: Record<string, Fetched> = {};
-  for (const host of ["x.com", "www.x.com", "mobile.twitter.com", "twitter.com"]) {
-    const post = `https://${host}/someone/status/1`;
-    await requestPage(post);
-    pages[post] = NOT_ESTABLISHED;
-    pages[`${post} --render`] = { text: "log in to X" };
-  }
-  const run = await work([], pages);
-  expect(run.exit).toBe(0);
-  expect(await open()).toEqual([]);
   expect(calls()).toEqual([]);
 });
 
@@ -437,12 +425,39 @@ test("one run writes at most six pages, the longest waiting first", async () => 
   expect(await open()).toEqual(["https://b.example.com/6/"]);
 });
 
-test("a page that fails to render, or no page-text at all, is not taken for unreadable", async () => {
+test("without page-text nothing is declined and no question is answered", async () => {
   await requestPage(POST);
-  const failing = { [POST]: NOT_ESTABLISHED, [`${POST} --render`]: { exit: 1, stderr: "Chrome" } };
-  expect((await work([], failing)).exit).toBe(1);
-  expect((await work([], {}, { path: "/nonexistent" })).exit).toBe(1);
+  await ask("MY-QUESTION");
+  const rule = { match: "MY-QUESTION", replies: ['{"answer": "a"}'] };
+  expect((await work([rule], {}, { path: "/nonexistent" })).exit).toBe(1);
   expect(await open()).toEqual([POST]);
+  expect(await waiting()).toEqual(["MY-QUESTION"]);
+});
+
+test("a request withdrawn before its material proved unreadable is not marked declined", async () => {
+  await requestPage(POST);
+  const run = await work(
+    [
+      {
+        match: POST,
+        replies: ['{"unreadable": true}'],
+        meanwhile: { path: "/page-requests", body: { url: POST, title: "t", status: "" } },
+      },
+    ],
+    { [POST]: { text: "x" } },
+  );
+  expect(run.exit).toBe(0);
+  expect(run.output).toContain("withdrawn");
+  expect(run.output).not.toContain("declined");
+});
+
+test("requests that keep failing do not hold up those behind them", async () => {
+  for (let i = 0; i < 6; i++) await requestPage(`https://down.example.com/${i}`);
+  await requestPage(POST);
+  const run = await work([{ match: POST, replies: [written()] }], { [POST]: { text: "x" } });
+  expect(run.exit).toBe(1);
+  expect(await topics()).toHaveLength(1);
+  expect(await open()).toHaveLength(6);
 });
 
 test("an older topic is told by its text, with at most three sources, each cut to size", async () => {
@@ -472,6 +487,7 @@ test("an older topic is told by its text, with at most three sources, each cut t
   for (const part of ["OLD-HEADING", "OLD-BODY", "LLL", "SHORT-TEXT"]) {
     expect(prompt).toContain(part);
   }
+  expect(prompt).toContain("https://broken.example.com\n(読めなかった)");
   for (const part of ["BROKEN-TEXT", "PAST-THE-CUT", "FOURTH-TEXT"]) {
     expect(prompt).not.toContain(part);
   }

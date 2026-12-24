@@ -311,4 +311,8 @@ test("an older entry names no place, so the feed of its digest does", () => {
   expect(openPageRequests(db, "2026-12-21")).toEqual([
     { url: OLD, title: "t", reason: "asked", via: ["hatebu"] },
   ]);
+  register("2026-12-19", { feed: "Daily Picks", items });
+  expect(openPageRequests(db, "2026-12-21")[0]?.via).toEqual(["unknown"]);
+  register("2026-12-20", { feed: "own-feed", items });
+  expect(openPageRequests(db, "2026-12-21")[0]?.via).toEqual(["own-feed"]);
 });

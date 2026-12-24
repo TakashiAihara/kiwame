@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { todayInJapan } from "./db.ts";
 import { apiFetch, ApiError, resolveApiOptions, type ApiClientOptions } from "./api-client.ts";
 import type { PageRequest } from "./page-requests.ts";
 import type { SuggestionListRow } from "./store.ts";
@@ -114,48 +115,37 @@ async function askModel(ctx: Ctx, prompt: string): Promise<string> {
   return res.stdout;
 }
 
-function pageText(url: string, render: boolean): Promise<ChildResult> {
-  return runChild("page-text", render ? [url, "--render"] : [url], undefined, PAGE_TEXT_TIMEOUT_MS);
+// curl's exit 6 is a host that cannot be found.
+const GONE = /returned error: (401|403|404|410|451)\b|curl failed \(exit 6\)/;
+
+// null = nothing there to read, now or later. Pages drawn by scripts count as
+// that: reading them would run strangers' code in a browser on this machine.
+async function readPage(url: string): Promise<string | null> {
+  const { error, code, stdout, stderr } = await runChild(
+    "page-text",
+    [url],
+    undefined,
+    PAGE_TEXT_TIMEOUT_MS,
+  );
+  if (error) throw error;
+  if (code === 0) return stdout.slice(0, MAX_TEXT);
+  if (code === 2 || GONE.test(stderr)) return null;
+  throw new Error(`page-text exited with ${code}: ${stderr.trim().slice(0, 200)}`);
 }
 
-const UNREADABLE_STATUS = /returned error: (401|403|404|410|451)\b/;
-
-function isXHost(url: string): boolean {
-  const host = URL.parse(url)?.hostname.replace(/^(www\.|mobile\.)+/, "") ?? "";
-  return host === "x.com" || host === "twitter.com";
-}
-
-async function readPage(
-  url: string,
-): Promise<{ kind: "text"; text: string } | { kind: "unreadable" }> {
-  const plain = await pageText(url, false);
-  if (plain.error) throw plain.error;
-  if (plain.code === 0) return { kind: "text", text: plain.stdout };
-  if (plain.code === 1) {
-    if (UNREADABLE_STATUS.test(plain.stderr)) return { kind: "unreadable" };
-    throw new Error(`page-text failed: ${plain.stderr.trim().slice(0, 200)}`);
-  }
-  if (plain.code === 2) {
-    // A rendered X page shows only its login screen, so it is never readable.
-    if (isXHost(url)) return { kind: "unreadable" };
-    const rendered = await pageText(url, true);
-    if (rendered.error) throw rendered.error;
-    if (rendered.code === 0) return { kind: "text", text: rendered.stdout };
-    if (rendered.code === 2) return { kind: "unreadable" };
-    throw new Error(`page-text --render failed: ${rendered.stderr.trim().slice(0, 200)}`);
-  }
-  throw new Error(`page-text exited with ${plain.code}: ${plain.stderr.trim().slice(0, 200)}`);
-}
-
-// A source that cannot be read is left out of the prompt.
+// The model is told which sources are missing, so that the answer can say so.
 async function sourceTexts(urls: string[]): Promise<string> {
   const texts = await Promise.all(
     urls.slice(0, 3).map(async (url) => {
-      const res = await pageText(url, false);
-      return res.error || res.code !== 0 ? null : `${url}\n${res.stdout.slice(0, MAX_TEXT)}`;
+      const text = await readPage(url).catch((err: NodeJS.ErrnoException) => {
+        // Without page-text itself, every answer would go without its sources.
+        if (err.code === "ENOENT") throw err;
+        return null;
+      });
+      return `${url}\n${text ?? "(読めなかった)"}`;
     }),
   );
-  return texts.filter((t) => t !== null).join("\n\n") || "(読めた出典は無い)";
+  return texts.join("\n\n") || "(出典は無い)";
 }
 
 // The reply is JSON inside whatever the model wrapped around it; the texts it
@@ -210,7 +200,7 @@ function pagePrompt(ctx: Ctx, req: PageRequest, text: string): string {
     "## 材料",
     `title: ${req.title}`,
     `url: ${req.url}`,
-    text.slice(0, MAX_TEXT),
+    text,
   ].join("\n\n");
 }
 
@@ -238,11 +228,13 @@ function sourceOf(req: PageRequest): Record<string, unknown> {
   return source;
 }
 
-function todayInJapan(): string {
-  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(new Date());
+function withdrawn(what: string): void {
+  console.log(`withdrawn meanwhile ${what}`);
 }
 
 async function declinePage(api: ApiClientOptions, req: PageRequest): Promise<void> {
+  if (!(await stillRequested(api, req.url))) return withdrawn(req.url);
+
   await apiFetch(api, "/page-requests", {
     method: "POST",
     body: { url: req.url, title: req.title, status: "declined" },
@@ -261,7 +253,7 @@ async function answerQuestion(ctx: Ctx, s: SuggestionListRow): Promise<void> {
     const parsed = span === null ? undefined : parseJson(span);
     const answer = parsed === undefined ? null : answerText(parsed);
     if (answer !== null) {
-      if (!(await stillWaiting(ctx.api, s.id))) return;
+      if (!(await stillWaiting(ctx.api, s.id))) return withdrawn(s.title);
       await apiFetch(ctx.api, `/suggestions/${s.id}/result`, {
         method: "POST",
         body: { answer },
@@ -269,7 +261,7 @@ async function answerQuestion(ctx: Ctx, s: SuggestionListRow): Promise<void> {
       console.log(`answered ${s.title}`);
       return;
     }
-    if (attempt === ANSWER_ATTEMPTS) break;
+
     const reason =
       parsed === undefined
         ? "出力が JSON として読み取れませんでした"
@@ -280,13 +272,13 @@ async function answerQuestion(ctx: Ctx, s: SuggestionListRow): Promise<void> {
 }
 
 async function writePage(ctx: Ctx, req: PageRequest): Promise<void> {
-  const read = await readPage(req.url);
-  if (read.kind === "unreadable") {
+  const text = await readPage(req.url);
+  if (text === null) {
     await declinePage(ctx.api, req);
     return;
   }
 
-  const base = pagePrompt(ctx, req, read.text);
+  const base = pagePrompt(ctx, req, text);
   let prompt = base;
 
   for (let attempt = 1; attempt <= PAGE_ATTEMPTS; attempt++) {
@@ -299,7 +291,6 @@ async function writePage(ctx: Ctx, req: PageRequest): Promise<void> {
       return;
     }
     if (parsed === undefined) {
-      if (attempt === PAGE_ATTEMPTS) break;
       prompt = retryPrompt(base, "出力が JSON として読み取れませんでした", reply);
       continue;
     }
@@ -311,7 +302,7 @@ async function writePage(ctx: Ctx, req: PageRequest): Promise<void> {
     };
     if (page["category"] !== "導入検討") delete page["caution"];
 
-    if (!(await stillRequested(ctx.api, req.url))) return;
+    if (!(await stillRequested(ctx.api, req.url))) return withdrawn(req.url);
 
     try {
       const today = todayInJapan();
@@ -319,6 +310,7 @@ async function writePage(ctx: Ctx, req: PageRequest): Promise<void> {
         method: "POST",
         body: {
           feed: "requested",
+          // Feed, day and title make the id of a digest: one digest per page.
           title: req.url,
           period: { start: today, end: today },
           topics: [{ topic_key: req.url, page }],
@@ -344,18 +336,24 @@ function reportFailure(label: string, err: unknown): void {
   console.error(`failed ${label}: ${reason.slice(0, 300)}`);
 }
 
+// A failed job gives its place under `limit` to the next one, so that requests
+// that keep failing do not hold up those behind them.
 async function runJobs<T>(
   items: readonly T[],
   label: (item: T) => string,
   job: (item: T) => Promise<void>,
+  limit = Infinity,
 ): Promise<void> {
   let next = 0;
+  let taken = 0;
   const lanes = Array.from({ length: Math.min(JOBS_AT_ONCE, items.length) }, async () => {
-    while (next < items.length) {
+    while (next < items.length && taken < limit) {
       const item = items[next++]!;
+      taken++;
       try {
         await job(item);
       } catch (err) {
+        taken--;
         reportFailure(label(item), err);
       }
     }
@@ -380,9 +378,10 @@ async function main(ctx: Ctx): Promise<void> {
   try {
     const { requests } = await apiFetch<{ requests: PageRequest[] }>(ctx.api, "/page-requests");
     await runJobs(
-      requests.slice(0, PAGE_LIMIT),
+      requests,
       (r) => `${r.title} ${r.url}`,
       (r) => writePage(ctx, r),
+      PAGE_LIMIT,
     );
   } catch (err) {
     reportFailure("page-requests", err);

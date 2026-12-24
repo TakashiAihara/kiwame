@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { nowIso } from "./db.ts";
+import { slug } from "./page.ts";
 import { linkKey } from "./seen.ts";
 import { registeredOn } from "./store.ts";
 import { FEED_VIA } from "./via.ts";
@@ -71,8 +72,10 @@ function foundAt(db: Database, url: string): Pick<PageRequest, "via" | "publishe
     .get(url);
   if (!row) return { via: ["unknown"] };
 
+  // A feed may have any name, but a page takes only a slug as its place.
+  const place = slug.safeParse(FEED_VIA[row.feed] ?? row.feed).data ?? "unknown";
   return {
-    via: row.via ? (JSON.parse(row.via) as string[]) : [FEED_VIA[row.feed] ?? row.feed],
+    via: row.via ? (JSON.parse(row.via) as string[]) : [place],
     ...(row.published_on && { published_on: row.published_on }),
   };
 }
