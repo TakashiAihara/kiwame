@@ -19,15 +19,20 @@ type Reply = {
   meanwhile?: { path: string; body: object };
 };
 type Fetched = { exit?: number; text?: string; stderr?: string };
-type Call = { prompt: string; model: string; env: Record<string, string> };
+type Call = { prompt: string; model: string; env: Record<string, string>; running: number };
 
 const FAKE_ASK = `#!${process.execPath}
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 const dir = import.meta.dir;
 const prompt = await Bun.stdin.text();
 const calls = dir + "/calls.jsonl";
 const before = existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\\n").map((l) => JSON.parse(l)) : [];
-appendFileSync(calls, JSON.stringify({ prompt, model: process.argv[2], env: process.env }) + "\\n");
+const mark = dir + "/running-" + process.pid;
+writeFileSync(mark, "");
+await Bun.sleep(Number(readFileSync(dir + "/thinking-ms", "utf8")));
+const running = readdirSync(dir).filter((f) => f.startsWith("running-")).length;
+appendFileSync(calls, JSON.stringify({ prompt, model: process.argv[2], env: process.env, running }) + "\\n");
+rmSync(mark);
 const { api, rules } = JSON.parse(readFileSync(dir + "/rules.json", "utf8"));
 const rule = rules.find((r) => prompt.includes(r.match));
 if (!rule) { console.error("no rule for this prompt"); process.exit(9); }
@@ -61,6 +66,7 @@ const httpError = (status: number): Fetched => ({
 let dir: string;
 let server: ReturnType<typeof Bun.serve>;
 let api: string;
+let digestsDown: boolean;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "kiwame-worker-"));
@@ -72,10 +78,13 @@ beforeEach(() => {
     chmodSync(join(dir, name), 0o755);
   }
   writeFileSync(join(dir, "reader.md"), "READER-NOTES");
+  writeFileSync(join(dir, "thinking-ms"), "0");
+  digestsDown = false;
   const db = openDb(":memory:");
   const app = new Hono<ApiEnv>();
   app.use("*", async (c, next) => {
     c.set("db", db);
+    if (digestsDown && c.req.path.endsWith("/digests")) return c.json({ error: "down" }, 503);
     await next();
   });
   app.route("/api/v1", createApi());
@@ -101,7 +110,7 @@ async function request(path: string, body?: object): Promise<any> {
 async function work(
   rules: Reply[],
   pages: Record<string, Fetched> = {},
-  url = api,
+  { url = api, path = `${dir}:${process.env.PATH}` } = {},
 ): Promise<{ exit: number; output: string }> {
   writeFileSync(join(dir, "rules.json"), JSON.stringify({ api, rules }));
   writeFileSync(join(dir, "pages.json"), JSON.stringify(pages));
@@ -115,7 +124,7 @@ async function work(
     ],
     {
       env: {
-        PATH: `${dir}:${process.env.PATH}`,
+        PATH: path,
         KIWAME_API_URL: url,
         KIWAME_API_TOKEN: "worker-secret",
       },
@@ -224,10 +233,16 @@ test("an unusable reply is asked for once more", async () => {
 
 test("a question that cannot be answered stays waiting, fails the run and holds up no other", async () => {
   await ask("BAD-QUESTION", "GOOD-QUESTION");
-  const run = await work([
-    { match: "BAD-QUESTION", replies: ["no json"] },
-    { match: "GOOD-QUESTION", replies: ['{"answer": "fine"}'] },
-  ]);
+  await requestPage(POST);
+  const run = await work(
+    [
+      { match: "BAD-QUESTION", replies: ["no json"] },
+      { match: "GOOD-QUESTION", replies: ['{"answer": "fine"}'] },
+      { match: POST, replies: [written()] },
+    ],
+    { [POST]: { text: "x" } },
+  );
+  expect(await open()).toEqual([]);
   expect(run.exit).toBe(1);
   expect(run.output).toContain("BAD-QUESTION");
   expect(await waiting()).toEqual(["BAD-QUESTION"]);
@@ -368,12 +383,14 @@ test("a passing failure to fetch leaves the request open and fails the run", asy
 });
 
 test("a post on X is not rendered, since that shows only its login page", async () => {
-  const post = "https://x.com/someone/status/1";
-  await requestPage(post);
-  const run = await work([], {
-    [post]: NOT_ESTABLISHED,
-    [`${post} --render`]: { text: "log in to X" },
-  });
+  const pages: Record<string, Fetched> = {};
+  for (const host of ["x.com", "www.x.com", "mobile.twitter.com", "twitter.com"]) {
+    const post = `https://${host}/someone/status/1`;
+    await requestPage(post);
+    pages[post] = NOT_ESTABLISHED;
+    pages[`${post} --render`] = { text: "log in to X" };
+  }
+  const run = await work([], pages);
   expect(run.exit).toBe(0);
   expect(await open()).toEqual([]);
   expect(calls()).toEqual([]);
@@ -420,13 +437,102 @@ test("one run writes at most six pages, the longest waiting first", async () => 
   expect(await open()).toEqual(["https://b.example.com/6/"]);
 });
 
+test("a page that fails to render, or no page-text at all, is not taken for unreadable", async () => {
+  await requestPage(POST);
+  const failing = { [POST]: NOT_ESTABLISHED, [`${POST} --render`]: { exit: 1, stderr: "Chrome" } };
+  expect((await work([], failing)).exit).toBe(1);
+  expect((await work([], {}, { path: "/nonexistent" })).exit).toBe(1);
+  expect(await open()).toEqual([POST]);
+});
+
+test("an older topic is told by its text, with at most three sources, each cut to size", async () => {
+  const url = (name: string) => `https://${name}.example.com`;
+  const names = ["broken", "long", "short", "fourth"];
+  await request("/digests", {
+    feed: "f",
+    title: "old",
+    topics: [
+      {
+        topic_key: "k",
+        heading: "OLD-HEADING",
+        body_md: "OLD-BODY",
+        sources: names.map((name) => ({ title: name, url: url(name) })),
+      },
+    ],
+  });
+  const [{ topics: old }] = (await request("/export/digests")).documents;
+  await request(`/topics/${old[0].id}/suggestions`, { title: "MY-QUESTION" });
+  await work([{ match: "MY-QUESTION", replies: ['{"answer": "a"}'] }], {
+    [url("broken")]: { exit: 1, text: "BROKEN-TEXT" },
+    [url("long")]: { text: `${"L".repeat(12_000)}PAST-THE-CUT` },
+    [url("short")]: { text: "SHORT-TEXT" },
+    [url("fourth")]: { text: "FOURTH-TEXT" },
+  });
+  const prompt = calls()[0]?.prompt;
+  for (const part of ["OLD-HEADING", "OLD-BODY", "LLL", "SHORT-TEXT"]) {
+    expect(prompt).toContain(part);
+  }
+  for (const part of ["BROKEN-TEXT", "PAST-THE-CUT", "FOURTH-TEXT"]) {
+    expect(prompt).not.toContain(part);
+  }
+});
+
+test("the reply decides neither the model nor the sources, and a caution is kept", async () => {
+  await requestPage(POST);
+  const reply = {
+    ...JSON.parse(written()),
+    category: "導入検討",
+    caution: ["careful"],
+    model: "liar",
+    sources: [{ via: ["x"], title: "other", url: "https://liar.example.com" }],
+  };
+  const run = await work([{ match: POST, replies: [JSON.stringify(reply)] }], {
+    [POST]: { text: `${"L".repeat(12_000)}PAST-THE-CUT` },
+  });
+  expect(run.exit).toBe(0);
+  expect((await topics())[0].page).toMatchObject({
+    caution: ["careful"],
+    model: "some-model",
+    sources: [{ title: "TITLE", url: POST }],
+  });
+  expect(calls()[0]?.prompt).toContain("LLL");
+  expect(calls()[0]?.prompt).not.toContain("PAST-THE-CUT");
+});
+
+test("a page reply without JSON is asked for again", async () => {
+  await requestPage(POST);
+  const run = await work([{ match: POST, replies: ["no json", written()] }], {
+    [POST]: { text: "x" },
+  });
+  expect(run.exit).toBe(0);
+  expect(await topics()).toHaveLength(1);
+});
+
+test("an API that is down is not answered by asking the model again", async () => {
+  await requestPage(POST);
+  digestsDown = true;
+  const run = await work([{ match: POST, replies: [written()] }], { [POST]: { text: "x" } });
+  expect(run.exit).toBe(1);
+  expect(calls()).toHaveLength(1);
+  expect(await open()).toEqual([POST]);
+});
+
+test("the model is asked at most three things at a time", async () => {
+  writeFileSync(join(dir, "thinking-ms"), "300");
+  await ask("Q1", "Q2", "Q3", "Q4", "Q5");
+  expect((await work([{ match: "## 質問", replies: ['{"answer": "a"}'] }])).exit).toBe(0);
+  const most = Math.max(...calls().map((c) => c.running));
+  expect(most).toBeGreaterThan(1);
+  expect(most).toBeLessThanOrEqual(3);
+});
+
 test("with nothing waiting the model is not called", async () => {
   expect((await work([])).exit).toBe(0);
   expect(calls()).toEqual([]);
 });
 
 test("an API that does not answer fails the run", async () => {
-  expect((await work([], {}, "http://127.0.0.1:1")).exit).toBe(1);
+  expect((await work([], {}, { url: "http://127.0.0.1:1" })).exit).toBe(1);
 });
 
 test("a missing option is a usage error", () => {
