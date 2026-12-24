@@ -357,7 +357,6 @@ test("a page still turned down at the third try stays open and fails the run", a
 test("what cannot be read is declined without asking the model or running its scripts", async () => {
   const pages: Record<string, Fetched> = {
     [POST]: NOT_ESTABLISHED,
-    "https://nowhere.example.com/": { exit: 1, stderr: "page-text: curl failed (exit 6): no host" },
   };
   for (const status of [401, 403, 404, 410, 451]) {
     pages[`https://gone.example.com/${status}`] = httpError(status);
@@ -365,8 +364,6 @@ test("what cannot be read is declined without asking the model or running its sc
   for (const url of Object.keys(pages)) {
     await requestPage(url);
   }
-  // Declined ones count towards the six of a run, so the seven take two.
-  expect((await work([], pages)).exit).toBe(0);
   const run = await work([], pages);
   expect(run.exit).toBe(0);
   expect(run.output).toContain("declined TITLE");
@@ -377,10 +374,18 @@ test("what cannot be read is declined without asking the model or running its sc
 });
 
 test("a passing failure to fetch leaves the request open and fails the run", async () => {
+  const other = "https://c.example.com/post";
   await requestPage(POST);
-  const run = await work([], { [POST]: httpError(503) });
+  await requestPage(other);
+  const run = await work([], {
+    [POST]: httpError(503),
+    [other]: {
+      exit: 1,
+      stderr: "page-text: curl failed (exit 6): curl: (6) Could not resolve host",
+    },
+  });
   expect(run.exit).toBe(1);
-  expect(await open()).toEqual([POST]);
+  expect((await open()).toSorted()).toEqual([POST, other]);
   expect(calls()).toEqual([]);
 });
 

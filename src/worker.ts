@@ -115,8 +115,9 @@ async function askModel(ctx: Ctx, prompt: string): Promise<string> {
   return res.stdout;
 }
 
-// curl's exit 6 is a host that cannot be found.
-const GONE = /returned error: (401|403|404|410|451)\b|curl failed \(exit 6\)/;
+// A host that cannot be found is not among these: it looks the same when the
+// resolver of this machine is down, and every open request would be declined.
+const GONE = /returned error: (401|403|404|410|451)\b/;
 
 // null = nothing there to read, now or later. Pages drawn by scripts count as
 // that: reading them would run strangers' code in a browser on this machine.
