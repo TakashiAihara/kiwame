@@ -1,0 +1,15 @@
+# Answers questions and writes requested pages. Setup and stopping: docs/worker.md
+[Unit]
+Description=kiwame worker (answers and pages)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.ghq/github.com/TakashiAihara/kiwame
+# PATH and KIWAME_API_URL
+EnvironmentFile=%h/.config/kiwame/worker.env
+TimeoutStartSec=45min
+# A failed update is not a reason to leave questions waiting.
+ExecStartPre=-/usr/bin/timeout -k 10 60 git pull --ff-only -q
+ExecStart=/usr/bin/env inf-run --only KIWAME_API_TOKEN -- bun src/worker.ts --ask scripts/ask-devin.sh --model swe-2-flash-max --reader %h/.config/kiwame/reader.md
+# Runs only after a run without failures; the monitor goes down when none comes for an hour.
+ExecStartPost=/usr/bin/env inf-run --only KIWAME_KUMA_PUSH_URL -- sh -c 'printf "url = \"%%s\"\n" "$$KIWAME_KUMA_PUSH_URL" | curl -fsS -o /dev/null --max-time 30 -K -'

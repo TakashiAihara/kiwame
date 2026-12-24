@@ -15,6 +15,7 @@ FreshRSS の週次・日次抽出が作るダイジェストを、閲覧・仕�
 - `docs/api.md` — REST API と登録 CLI の口
 - `docs/ingest-format.md` — ダイジェスト登録 JSON の形式案
 - `docs/migration.md` — Outline からの移行と掃除の手順
+- `docs/worker.md` — 質問への回答とページの作成 (定期処理) の動き・入れ方・止め方
 
 ## スタック
 

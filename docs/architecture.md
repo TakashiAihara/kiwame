@@ -23,7 +23,7 @@ flowchart LR
 - Web UI: htmx のサーバーレンダリング。API を叩くだけの view 層なので、後で SPA に置き換え可能
 - CLI: 登録 CLI。publish pipeline と agent session が使う。`bun build --compile` で単一バイナリ配布を想定
 - DB: SQLite (bun:sqlite)。永続 volume に置く。スキーマ案は `docs/data-model.md`
-- LLM: アプリからは呼ばない。スコア・タグ・タスク候補・Q&A は、登録する側の AI が `Page` に書いて送る
+- LLM: アプリからは呼ばない。スコア・タグ・タスク候補・Q&A は、登録する側の AI が `Page` に書いて送る。足した質問への答えと頼んだページは、アプリの外で動く worker (`docs/worker.md`) が AI に書かせて API に戻す
 - favicon: サーバが Google の取得口から中継する。渡るのは記事のサイトのホスト名だけ
 - import-outline: Outline → kiwame の一度きりの移行ツール。通常運用では使わない
 

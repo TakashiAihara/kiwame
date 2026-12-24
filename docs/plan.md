@@ -79,7 +79,7 @@ FreshRSS の週次・日次抽出が作るダイジェストを、専用 Web UI 
 ## 未決事項
 
 - 統括セッションの実体 (spawn-task の常駐 / 定期実行 / fuda 経由など) と配下の役割 (タスク役 / Question 役 / 深掘り役) の分け方。UI からの session 起動は後回し済みで、こちらは読み手側の設計
-- Question の Answer をコードでどこまで埋めるか (記事 fetch + LLM なら浅い回答は可能、複数ソースの深い調査はセッション側)
+- Question の Answer のうち、複数ソースの深い調査をどう行うか (話題と出典の本文だけで答える浅い回答は `docs/worker.md` の定期処理が行う)
 - 関心度評価の還流先: criteria md の自動更新案か、FreshRSS ラベルか、両方か
 - `google-foryou-digest` の別フォーマット (チェック 2 行・削除で要らない) を ingest format にどう正規化するか
 - 「見かけたもの」の全件表の扱い: items として全件持つか、文書単位のまま検索だけ効かせるか
