@@ -90,11 +90,13 @@
 - `sources[].via` は見つけた場所 (出典)。`hatebu` / `x` / `qiita` / `zenn` / `google-news` / `discover` / `github-trending`。増やすときは `src/via.ts` に表示名を足す。同じ記事が複数の場所に出たら全部書く
 - `sources[].published_on` は記事の公開日 (YYYY-MM-DD)。話題の公開日は、その中で一番古い日
 - `seen` は「見かけたもの」。話題にしたものも、しなかったものも全部入れる。種類ごとに型も画面も違い、型の正本は `src/seen.ts`。省いてよいのは `published_on` / `language` / `stars` / ツールの `url` / リポジトリの `seen_in`。`seen_in` に話題の元の記事と同じ URL があると、話題の「出てきたもの」に並ぶ
-- 話題の `sources` に同じ URL があれば、「見かけたもの」の行からその話題が開ける。印は送らない。GitHub は `owner/name` が同じなら同じものとみなす
+- 話題の `sources` に同じ URL があれば、「見かけたもの」の行からその話題が開ける。印は送らない。GitHub は、リポジトリの中のファイル (`tree` / `blob`) へのリンクなら `owner/name` が同じものとみなす。リリースや issue は別のもの
+- `seen_in` は、話題の `sources` の URL と同じ文字列で書く
+- 再登録で `seen` を省くと前の分が残る (`fetched` と同じ)。消すときは空の `seen` (`{}`) を送る
 - `fetched` は、その期間に出典ごとに何件取れたか。`period` の `start` と `end` が要る。省いて再登録すると前の値が残る。取れて 0 件だった出典は 0 と書き、取得に失敗した出典は書かない。`kiwame coverage` が、書かれていない日と出典を「まだ」と出す
 - `scores` は各 0〜20 の整数で、5 つの合計が総合 (100 点満点)。`urgency` 緊急度 (放っておくといつ困るか) / `importance` 重要度 (影響や効果の大きさ) / `relevance` 関連度 (読者が使っている物に当たるか) / `learning` 学び (長く使える知識か) / `improvement` 改善 (作業の進め方が良くなるか)。総合は送らない。kiwame が足し、一覧の既定の並びに使う。`urgency` が 12 以上 (今週から今月の間に困る) の話題は、総合に関わらず先頭に並ぶ
 - `tasks` と `questions` は suggestions に写し、選んだか・答えたかの状態をそこで持つ。`answer` を省いた質問は「回答待ち」になる
-- 100 文字の上限は空白を数えない
+- 100 文字の上限は空白を数えない。`questions[].answer` は 200 文字まで。`sources[].title` に上限は無い
 - `detail` (画面の「くわしく」) だけは markdown の本文で、コード・表・リストを書ける。4,000 文字まで。見出し (引用やリストの中、文のすぐ下の `---` も含む) と空文字は拒否する。無ければ欄ごと省く
 - `detail` は送られたまま保存する。英字の語の前後の空白は表示のときに文章だけへ入れ、コードは変えない。画像はリンクとして出す
 - 古い形 (`items` と、`heading` / `category` / `summary` / `body_md` / `sources` を topic に直接書く) も受ける。`publish-md` と `import-outline` が使っている
@@ -105,7 +107,7 @@
 - `topics[].category`: `対応検討` / `導入検討` / `新しい知識` の 3 値 (現行の文書構造に対応)
 - `topics[].topic_key`: 文書内で一意な安定キー。再登録 (upsert) 時の対応付けに使う。slug か連番
 - `topics` は必須。再登録で外した話題は、ユーザーが触っていなければ消える
-- 知らない欄は 400 で拒否する。`period` の日付は YYYY-MM-DD
+- 知らない欄は 400 で拒否する (過去形式の話題と `period` の中だけは、黙って捨てる)。`period` の日付は YYYY-MM-DD
 - **仕分け状態 (チェック・verdict) はこの形式に含めない**。triage はユーザーが UI で付けるもので、ダイジェストの内容とは別の軸
 - `sources` / `items` の `kind`: `post` / `article` / `repo` / `tool` / `other` 程度に正規化する
 

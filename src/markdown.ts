@@ -11,23 +11,31 @@ class SafeRenderer extends Renderer {
     return escapeHtml(text);
   }
 
-  override link({ href, title, tokens }: Tokens.Link): string {
-    const text = this.parser.parseInline(tokens);
-    const url = safeHref(href);
-    if (url === null) return text;
+  private inLink = false;
 
-    const tip = title ? ` title="${escapeHtml(title)}"` : "";
-    return `<a href="${escapeHtml(url)}"${tip} target="_blank" rel="noopener noreferrer">${text}</a>`;
+  override link({ href, title, tokens }: Tokens.Link): string {
+    const url = safeHref(href);
+    this.inLink = url !== null;
+    const text = this.parser.parseInline(tokens);
+    this.inLink = false;
+    return url === null ? text : outLink(url, text, title);
   }
 
   // As a link: showing it would tell its host what is being read.
   override image({ href, text }: Tokens.Image): string {
     const url = safeHref(href);
-    const label = escapeHtml(text || href);
-    return url === null
-      ? label
-      : `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    const label = escapeHtml(spaceWords(text));
+    if (url === null) return label;
+    return this.inLink ? label || escapeUrl(url) : outLink(url, label || escapeUrl(url));
   }
+}
+
+// The parser leaves an address's "&amp;" as it was written.
+const escapeUrl = (value: string) => escapeHtml(value.replaceAll("&amp;", "&"));
+
+function outLink(url: string, html: string, title?: string | null): string {
+  const tip = title ? ` title="${escapeUrl(title)}"` : "";
+  return `<a href="${escapeUrl(url)}"${tip} target="_blank" rel="noopener noreferrer">${html}</a>`;
 }
 
 // Words get their spaces here, not when stored: only the parsed text says what

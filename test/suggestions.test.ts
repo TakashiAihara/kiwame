@@ -147,6 +147,41 @@ test("search finds the person's question and the later answer, not the replaced 
   expect(await hits("original")).toEqual([]);
 });
 
+test("a question asked about an older topic shows in the snippet it was found by", async () => {
+  const { app, send } = setup();
+  await send("/digests", digest({ topic_key: "k", heading: "old", summary: "概要" }));
+  await send("/topics/1/suggestions", { title: "zebra MAX_THINKING_TOKENS" });
+  const found = (await (await app.request("/search?q=zebra")).json()) as Record<string, any>;
+  expect(found.hits.map((h: any) => h.snippet)).toEqual(["zebra MAX_THINKING_TOKENS"]);
+});
+
+test("a form that cannot be read is refused, not an error of the server", async () => {
+  const { app } = setup();
+  const status = async (method: string, path: string) =>
+    (
+      await app.request(path, {
+        method,
+        headers: { "content-type": "multipart/form-data" },
+        body: "x",
+      })
+    ).status;
+  expect(await status("POST", "/page-requests")).toBe(400);
+  expect(await status("PATCH", "/topics/1/triage")).toBe(400);
+  expect(await status("PUT", "/topics/1/tags")).toBe(400);
+});
+
+test("a list of digests keeps its size and start within bounds", async () => {
+  const { app, send } = setup();
+  await send("/digests", digest());
+  const bounds = async (query: string) => {
+    const got = (await (await app.request(`/digests?${query}`)).json()) as Record<string, any>;
+    return [got.limit, got.offset];
+  };
+  expect(await bounds("limit=-1&offset=1e20")).toEqual([50, 1e9]);
+  expect(await bounds("limit=201&offset=-1")).toEqual([200, 0]);
+  expect(await bounds("limit=2.5&offset=1.5")).toEqual([2, 1]);
+});
+
 test("bad input is refused and unknown ids are 404", async () => {
   const { app, send, list } = setup();
   await send("/digests", digest(topic("a")));

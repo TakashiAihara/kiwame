@@ -195,7 +195,10 @@ export function upsertDigest(db: Database, input: DigestInput): UpsertResult {
       topicsRemoved += 1;
     }
 
-    db.query("DELETE FROM items WHERE document_id = ?").run(documentId);
+    // Like `fetched`: a registration that leaves them out keeps the earlier ones.
+    if (input.seen || input.items.length > 0) {
+      db.query("DELETE FROM items WHERE document_id = ?").run(documentId);
+    }
     const insertItem = db.query(
       `INSERT INTO items (document_id, name, url, description, kind, section, via, entry, position)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,

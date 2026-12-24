@@ -50,7 +50,8 @@ export function setPageRequest(
   }
   db.query(
     `INSERT INTO page_requests (link, url, title, status, updated_at) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(link) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at`,
+     ON CONFLICT(link) DO UPDATE SET url = excluded.url, title = excluded.title,
+       status = excluded.status, updated_at = excluded.updated_at`,
   ).run(linkKey(url), url, title, status, nowIso());
 }
 
@@ -74,7 +75,7 @@ export function openPageRequests(db: Database, today: string): PageRequest[] {
          SELECT i.url, i.name AS title, ${registeredOn("d.created_at")} AS day
          FROM items i JOIN documents d ON d.id = i.document_id
          WHERE i.kind = 'repo' AND i.url IS NOT NULL
-       ) WHERE day > date(?, ?) ORDER BY day`,
+       ) WHERE day > date(?1, ?2) AND day <= ?1 ORDER BY day`,
     )
     .all(today, `-${WINDOW_DAYS} days`)) {
     const link = linkKey(url);

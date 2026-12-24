@@ -22,6 +22,8 @@ const SAME: Record<SeenKind, string> = {
 };
 
 const DAY = registeredOn("d.created_at");
+// Ids grow when an old day is registered again, so the day decides first.
+const LAST = `${DAY} || printf('%012d', i.id)`;
 
 export type ItemFilter = {
   kind: SeenKind;
@@ -99,7 +101,7 @@ export function listItems(db: Database, filter: ItemFilter): ItemList {
     >(
       `SELECT i.id, i.name, i.url, i.description, i.via, i.entry, i.position, d.feed,
          ${DAY} AS day, COUNT(DISTINCT ${DAY}) AS days,
-         MAX(${DAY} || printf('%012d', i.id)) AS last
+         MAX(${LAST}) AS last
        ${from} GROUP BY ${same}
        ORDER BY day DESC, ${filter.kind === "article" ? "" : "days DESC,"} d.feed, i.position, i.id
        LIMIT ? OFFSET ?`,
@@ -128,9 +130,9 @@ export type Mention = { kind: "repo" | "tool" | "term"; name: string; about: str
 // What the given articles mention, repositories first and terms last.
 export function mentionedIn(db: Database, urls: string[]): Mention[] {
   return db
-    .query<Mention & { last: number }, [string]>(
-      `SELECT i.kind, i.name, i.description AS about, MAX(i.id) AS last
-       FROM items i, json_each(i.entry, '$.seen_in') a
+    .query<Mention & { last: string }, [string]>(
+      `SELECT i.kind, i.name, i.description AS about, MAX(${LAST}) AS last
+       FROM items i JOIN documents d ON d.id = i.document_id, json_each(i.entry, '$.seen_in') a
        WHERE i.kind IN ('repo', 'tool', 'term') AND a.value IN (SELECT value FROM json_each(?))
        GROUP BY i.kind, lower(i.name)
        ORDER BY i.kind = 'term', i.kind = 'tool', last`,
@@ -145,8 +147,9 @@ export function repoFacts(db: Database, url: string): (SeenEntry & { kind: "repo
   if (!link.startsWith("github.com/")) return null;
   const row = db
     .query<{ entry: string }, [string]>(
-      `SELECT entry FROM items WHERE kind = 'repo' AND entry IS NOT NULL
-         AND 'github.com/' || lower(name) = ? ORDER BY id DESC LIMIT 1`,
+      `SELECT i.entry FROM items i JOIN documents d ON d.id = i.document_id
+       WHERE i.kind = 'repo' AND i.entry IS NOT NULL AND 'github.com/' || lower(i.name) = ?
+       ORDER BY ${LAST} DESC LIMIT 1`,
     )
     .get(link);
   return row && (JSON.parse(row.entry) as SeenEntry & { kind: "repo" });

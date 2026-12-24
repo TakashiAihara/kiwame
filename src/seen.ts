@@ -74,20 +74,19 @@ export function entryUrl(entry: SeenEntry): string | null {
 }
 
 // One spelling per thing, to match an entry with the pages written about it: a
-// repository whatever the path below it, anything else without the parts that
-// differ between two links to the same article.
+// repository whichever of its files is linked, anything else (its releases and
+// issues included) without the parts that differ between two links to it.
 export function linkKey(link: string): string {
   const parsed = URL.parse(link);
   if (!parsed) return link;
 
   const host = parsed.hostname.replace(/^www\./, "");
-  const [owner, name] = parsed.pathname.split("/").filter(Boolean);
-  if (host === "github.com" && owner && name) {
+  const [owner, name, below] = parsed.pathname.split("/").filter(Boolean);
+  if (host === "github.com" && owner && name && (!below || below === "tree" || below === "blob")) {
     return `github.com/${owner}/${name.replace(/\.git$/, "")}`.toLowerCase();
   }
-  const query = [...parsed.searchParams]
-    .filter(([key]) => !/^(utm_.*|fbclid|gclid)$/.test(key))
-    .map(([key, value]) => `${key}=${value}`)
-    .join("&");
+  const query = new URLSearchParams(
+    [...parsed.searchParams].filter(([key]) => !/^(utm_.*|fbclid|gclid)$/.test(key)),
+  ).toString();
   return `${host}${parsed.pathname.replace(/\/$/, "")}${query ? `?${query}` : ""}`;
 }

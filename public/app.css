@@ -647,6 +647,7 @@ kbd {
   background: none;
 }
 .md table {
+  overflow-wrap: normal;
   display: block;
   margin: 8px 0;
   overflow-x: auto;
@@ -660,9 +661,6 @@ kbd {
 }
 .md th:not([align]) {
   text-align: left;
-}
-.md img {
-  max-width: 100%;
 }
 .source + .source {
   border-top: 1px solid var(--border);

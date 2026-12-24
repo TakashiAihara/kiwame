@@ -452,7 +452,7 @@ function renderTopicToolbar(view: TopicsView): string {
     ({ category, count }, i) =>
       `<label class="chip check"><input type="checkbox" id="category-${i}" name="category" value="${escapeHtml(category)}" aria-label="${escapeHtml(category || "区分なし")}"${filter.categories.includes(category) ? " checked" : ""}>${categoryIcon(category)}${count}</label>`,
   );
-  return `<form class="toolbar" id="topic-toolbar" action="/" hx-get="/" hx-trigger="${FILTER_TRIGGER}" hx-target="#topic-rows" hx-select="#topic-rows" hx-swap="outerHTML" hx-select-oob="#topic-toolbar" hx-push-url="true">
+  return `<form class="toolbar" id="topic-toolbar" action="/" hx-get="/" hx-sync="this:replace" hx-trigger="${FILTER_TRIGGER}" hx-target="#topic-rows" hx-select="#topic-rows" hx-swap="outerHTML" hx-select-oob="#topic-toolbar" hx-push-url="true">
   <span class="toolbar-progress"><span id="left-count" title="未読 / 全部">${icon("mail")}<b data-left>${list.unread}</b> / ${list.total}</span>
     <progress id="done-bar" max="${Math.max(list.total, 1)}" value="${list.total - list.unread}" aria-label="既読"></progress></span>
   <span class="chips">
@@ -575,7 +575,8 @@ export function renderPageRequest(
 ): string {
   const asked = status === "asked";
   const label = asked ? "ページ待ち (押すと取り消す)" : "ページにする";
-  const vals = JSON.stringify({ item: id, url, title, status: asked ? "" : "asked" });
+  // Taking it back is a no: a repository seen on many days would return by itself.
+  const vals = JSON.stringify({ item: id, url, title, status: asked ? "declined" : "asked" });
   return `<button type="button" id="page-${id}" class="promote${asked ? " on" : ""}" aria-label="${label}" title="${label}" hx-post="/api/v1/page-requests" hx-vals="${escapeHtml(vals)}" hx-swap="outerHTML">${icon(asked ? "clock" : "file-plus")}</button>`;
 }
 
@@ -609,7 +610,8 @@ function renderArticle(item: SeenItem, view: ItemsView): string {
   const facts = renderFacts(item.entry);
   const host = hostOf(item.url ?? "").replace(/^www\./, "");
   // Many of the older articles were stored with a cut-off address as the name.
-  const unnamed = host !== "" && item.name.startsWith(host) && item.description;
+  const unnamed =
+    !item.entry && host !== "" && item.name.startsWith(host) ? item.description : null;
   const title = unnamed || item.name;
   const about = unnamed ? "" : item.description;
   return `<li class="seen-article">
@@ -686,7 +688,7 @@ export function renderItemsPage(view: ItemsView): string {
   const { list, filter, vias } = view;
   const { path, label, icon: name } = SEEN_PAGES[filter.kind];
   const body = `<h1 class="sr-only">${label}</h1>
-<form class="toolbar" id="item-toolbar" action="${path}" hx-get="${path}" hx-trigger="${FILTER_TRIGGER}" hx-target="#item-rows" hx-select="#item-rows" hx-swap="outerHTML" hx-select-oob="#item-toolbar" hx-push-url="true">
+<form class="toolbar" id="item-toolbar" action="${path}" hx-get="${path}" hx-sync="this:replace" hx-trigger="${FILTER_TRIGGER}" hx-target="#item-rows" hx-select="#item-rows" hx-swap="outerHTML" hx-select-oob="#item-toolbar" hx-push-url="true">
   <span class="seen-total" title="件数">${icon(name)}<b>${NUMBER.format(list.total)}</b></span>
   ${renderViaSelect(vias, filter.via)}
   ${renderDateRange(filter)}

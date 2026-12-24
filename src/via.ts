@@ -35,7 +35,8 @@ export const viaLabel = (via: string): string => VIA_LABEL[via] ?? via;
 export const viaSite = (via: string): string => VIA_SITE[via] ?? "";
 
 export function feedsOf(via: string): string[] {
-  return Object.keys(FEED_VIA).filter((feed) => FEED_VIA[feed] === via);
+  const feeds = Object.keys(FEED_VIA).filter((feed) => FEED_VIA[feed] === via);
+  return FEED_VIA[via] ? feeds : [...feeds, via];
 }
 
 export function viasOf(

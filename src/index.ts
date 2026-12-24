@@ -84,8 +84,8 @@ ${HEAD_COMMON}
 });
 
 app.post("/login", async (c) => {
-  const body = await c.req.parseBody();
-  const token = typeof body.token === "string" ? body.token : "";
+  const body = await c.req.parseBody().catch(() => null);
+  const token = typeof body?.token === "string" ? body.token : "";
   if (config.apiToken && token !== config.apiToken) {
     return c.redirect("/login?error=" + encodeURIComponent("アクセスキーが違います"));
   }
@@ -125,7 +125,7 @@ function rangeOf(c: Context<ApiEnv>) {
     via: c.req.query("via") || undefined,
     from: date("from"),
     to: date("to"),
-    offset: Math.max(Math.trunc(Number(c.req.query("offset"))) || 0, 0),
+    offset: Math.min(Math.max(Math.trunc(Number(c.req.query("offset"))) || 0, 0), 1e9),
   };
 }
 
