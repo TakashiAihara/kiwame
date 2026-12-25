@@ -141,7 +141,7 @@ test("asking puts an entry on the list until its page exists or the request is t
 
   expect((await post({ url: "javascript:1", title: "t" })).status).toBe(400);
   await post({ url: URL_A, title: "t" });
-  expect(await open()).toEqual([{ url: URL_A, title: "t", reason: "asked" }]);
+  expect(await open()).toEqual([{ url: URL_A, title: "t", reason: "asked", via: ["unknown"] }]);
   await post({ url: URL_A, title: "t", status: "declined" });
   expect(await open()).toEqual([]);
   await post({ url: URL_A, title: "t" });
@@ -218,7 +218,7 @@ test("asking again under the same key takes the newer address and title", () => 
   ask("https://a.jp/p", "old");
   ask("https://a.jp/p?utm_source=x", "new");
   expect(openPageRequests(db, "2026-12-21")).toEqual([
-    { url: "https://a.jp/p?utm_source=x", title: "new", reason: "asked" },
+    { url: "https://a.jp/p?utm_source=x", title: "new", reason: "asked", via: ["unknown"] },
   ]);
 });
 
@@ -278,4 +278,41 @@ test("a repository seen on three days in two weeks is listed until declined", ()
     "INSERT INTO page_requests VALUES ('github.com/o/often', 'https://github.com/o/often', 'o/often', 'declined', '')",
   );
   expect(titles("2026-12-21")).toEqual([]);
+});
+
+test("what needs a page tells where and when it was last found", () => {
+  const { db, register } = setup();
+  const article = (more: object) => ({
+    articles: [{ via, title: "t", url: URL_A, about: "a", ...more }],
+  });
+  register("2026-12-18", { seen: article({ via: ["qiita"], published_on: "2026-12-01" }) });
+  register("2026-12-19", {
+    seen: article({ via: ["zenn", "hatebu"], published_on: "2026-12-02" }),
+  });
+  register("2026-12-20", { seen: { repos: [repo("o/n")] } });
+  setPageRequest(db, { url: URL_A, title: "t", status: "asked" });
+  expect(openPageRequests(db, "2026-12-21")).toEqual([
+    {
+      url: URL_A,
+      title: "t",
+      reason: "asked",
+      via: ["zenn", "hatebu"],
+      published_on: "2026-12-02",
+    },
+  ]);
+});
+
+test("an older entry names no place, so the feed of its digest does", () => {
+  const { db, register } = setup();
+  const OLD = "https://old.example.com/post";
+  const items = [{ name: "t", url: OLD, kind: "article" }];
+  register("2026-12-18", { feed: "hatebu-tech", items });
+  setPageRequest(db, { url: OLD, title: "t", status: "asked" });
+  expect(openPageRequests(db, "2026-12-21")).toEqual([
+    { url: OLD, title: "t", reason: "asked", via: ["hatebu"] },
+  ]);
+  register("2026-12-19", { feed: "Daily Picks", items });
+  expect(openPageRequests(db, "2026-12-21")[0]?.via).toEqual(["unknown"]);
+  register("2026-12-20", { feed: "own-feed", items });
+  expect(openPageRequests(db, "2026-12-21")[0]?.via).toEqual(["own-feed"]);
 });

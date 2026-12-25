@@ -8,6 +8,7 @@ const VIA_LABEL: Record<string, string> = {
   "google-news": "Google ニュース",
   discover: "Discover",
   "github-trending": "GitHub Trending",
+  unknown: "不明",
 };
 
 const VIA_SITE: Record<string, string> = {

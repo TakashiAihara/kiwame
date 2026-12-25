@@ -11,6 +11,7 @@
 
 - Bun + TypeScript / Hono / htmx / bun:sqlite
 - `src/index.ts` が Web UI + API のサーバ、`src/cli.ts` が `kiwame` CLI (`bun run cli` または `bun run build:cli` で単一バイナリ)
+- `src/worker.ts` が質問への回答とページの作成の定期処理 (`docs/worker.md`)。依存を入れない clone で動くので、`node_modules` のパッケージを import しない
 - `bun run check` が唯一の検証コマンド。lint/format/test を個別に回す必要はない
 
 ## Docker / デプロイ

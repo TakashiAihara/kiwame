@@ -1,13 +1,18 @@
 import type { Database } from "bun:sqlite";
 import { nowIso } from "./db.ts";
+import { slug } from "./page.ts";
 import { linkKey } from "./seen.ts";
 import { registeredOn } from "./store.ts";
+import { FEED_VIA } from "./via.ts";
 
 export type PageRequest = {
   url: string;
   title: string;
   // asked = by the person, recurring = seen on several days
   reason: "asked" | "recurring";
+  // Where the newest record of this address was found; "unknown" when there is none.
+  via: string[];
+  published_on?: string;
 };
 
 // A repository seen on this many days within the window is worth a look.
@@ -55,6 +60,26 @@ export function setPageRequest(
   ).run(linkKey(url), url, title, status, nowIso());
 }
 
+// From the newest entry with this address; the older entries carry no via, but
+// the feed of their digest says the same.
+function foundAt(db: Database, url: string): Pick<PageRequest, "via" | "published_on"> {
+  const row = db
+    .query<{ via: string | null; feed: string; published_on: string | null }, [string]>(
+      `SELECT i.via, d.feed, json_extract(i.entry, '$.published_on') AS published_on
+       FROM items i JOIN documents d ON d.id = i.document_id
+       WHERE i.url = ? ORDER BY i.id DESC LIMIT 1`,
+    )
+    .get(url);
+  if (!row) return { via: ["unknown"] };
+
+  // A feed may have any name, but a page takes only a slug as its place.
+  const place = slug.safeParse(FEED_VIA[row.feed] ?? row.feed).data ?? "unknown";
+  return {
+    via: row.via ? (JSON.parse(row.via) as string[]) : [place],
+    ...(row.published_on && { published_on: row.published_on }),
+  };
+}
+
 // What still needs a page: writing one with the address among its sources
 // takes it off the list, and so does declining it.
 export function openPageRequests(db: Database, today: string): PageRequest[] {
@@ -88,5 +113,5 @@ export function openPageRequests(db: Database, today: string): PageRequest[] {
       ([link, repo]) => repo.days.size >= RECURRING_DAYS && !pages.has(link) && !statuses.has(link),
     )
     .map(([, { url, title }]) => ({ url, title, reason: "recurring" as const }));
-  return [...asked, ...recurring];
+  return [...asked, ...recurring].map((r) => ({ ...r, ...foundAt(db, r.url) }));
 }
